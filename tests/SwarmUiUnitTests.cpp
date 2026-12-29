@@ -109,6 +109,48 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause keeps focus while backing out through an
     CHECK(game.outcome() == Outcome::Playing);
 }
 
+TEST_CASE_METHOD(MemoryUi, "SWARM expedition opens the local formation guide without advancing a wave", "[swarm][ui]")
+{
+    UiTestDrawing drawing;
+    const Expedition trip{.stage = Stage::Summit, .seed = 7};
+    Game game(trip, {}, heads);
+    const auto before = game.fight().random.state();
+    Widget* progress{};
+    int step{};
+    const auto name = [&](int index) { return Sects[id(championSect(trip, index*ChampionInterval))].name; };
+    onInput = [&](Widget& view) {
+        switch (step++)
+        {
+        case 0:
+            progress = &view;
+            REQUIRE(findControl(view,"門派情報"));
+            tap(view,findControl(view,"門派情報")->bounds().center());
+            break;
+        case 1:
+            REQUIRE(&view != progress);
+            for (int i = 1; i <= 3; ++i) REQUIRE(findControl(view,name(i)));
+            CHECK(findControl(view,name(1))->selected);
+            tap(view,findControl(view,name(3))->bounds().center());
+            break;
+        case 2:
+            CHECK(findControl(view,name(3))->selected);
+            CHECK_FALSE(findControl(view,name(1))->selected);
+            gamepad(view, SDL_GAMEPAD_BUTTON_EAST);
+            break;
+        case 3:
+            REQUIRE(&view == progress);
+            CHECK(view.focusedChild() == findControl(view,"門派情報"));
+            key(view, SDLK_ESCAPE);
+            break;
+        default: FAIL("Formation guide failed to return to expedition");
+        }
+    };
+    run(inspectExpedition(ui, game));
+    CHECK(step == 4);
+    CHECK(game.fight().random.state() == before);
+    CHECK(game.fight().frame == 0);
+}
+
 TEST_CASE_METHOD(MemoryUi, "SWARM reward inspection and pause preserve the pending offer and RNG", "[swarm][ui]")
 {
     UiTestDrawing drawing;

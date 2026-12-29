@@ -726,7 +726,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     {
         Combat f({.page = Stage::Snow}, {});
         f.spawn({.position = {100, 0}, .serial = 1, .radius = 12}, 10000);
-        f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Elite, .radius = 12}, 10000);
+        f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Elite, .radius = 12, .sect = Sect::Venoms}, 10000);
         f.spawn({.position = {400, 0}, .serial = 3, .radius = 12}, 10000);
         f.crowd.index({});
         for (auto x : {14.f, 120.f, 320.f}) f.shoot({x, 0}, {-60, 0}, 10);
@@ -974,28 +974,31 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
 {
     Game game({.seed = 124}, {}, TestHeads);
     const auto& f = game.fight();
-    std::set<int> phases, styles, arrivals;
+    std::set<int> phases, arrivals;
+    std::set<ChampionStyle> styles;
     while (game.outcome() == Outcome::Playing && f.frame < ticks(250))
     {
-        if (const auto* boss = game.boss()) phases.insert(boss->phase);
-        if (const auto* champion = game.champion(); champion && styles.insert(champion->style).second)
+        const auto* opponent = game.duel();
+        if (opponent && opponent->kind == Kind::Boss) phases.insert(opponent->phase);
+        if (opponent && opponent->kind == Kind::Champion && styles.insert(opponent->faction().style).second)
         {
             arrivals.insert(f.record.seconds);
-            CHECK(champion->head == Champions[champion->style].head);
-            CHECK(champion->style == game.championStyle(f.record.seconds));
+            CHECK(opponent->head == opponent->faction().champion.head);
+            CHECK(opponent->sect == championSect(f.expedition, f.record.seconds));
+            CHECK(game.opponent(opponent).head == opponent->head);
         }
         takeFirstAndMove(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35,
             f.player.held != Counter::Count});
     }
     CHECK(f.returns > 0);
     CHECK(arrivals == std::set<int>{45, 90, 135});
-    CHECK(styles.size() == Champions.size());
+    CHECK(styles.size() == id(ChampionStyle::Count));
     CHECK(f.record.champions == 3);
     CHECK(phases.size() == 3);
     CHECK(game.outcome() == Outcome::Victory);
     CHECK(f.record.seconds >= game.bossTime());
     CHECK(f.record.kills > 0);
-    CHECK_FALSE(game.boss());
+    CHECK_FALSE(std::ranges::contains(f.crowd.enemies, Kind::Boss, &Enemy::kind));
     auto less = f.record;
     less.champions = 0;
     const auto reward = Profile{}.settle(f.expedition, game.outcome(), f.record);

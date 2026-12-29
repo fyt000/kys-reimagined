@@ -93,6 +93,7 @@
     <ClCompile Include="SwarmBuild.cpp" />
     <ClCompile Include="SwarmCombat.cpp" />
     <ClCompile Include="SwarmCollection.cpp" />
+    <ClCompile Include="SwarmEncounters.cpp" />
     <ClCompile Include="SwarmGame.cpp" />
     <ClCompile Include="SwarmJourney.cpp" />
     <ClCompile Include="SwarmChart.cpp" />

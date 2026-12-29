@@ -132,9 +132,15 @@ void siteBadge(Source source, UiRect box, bool selected)
 void previewSite(const Landmark& site, UiRect anchor, Pointf player)
 {
     const auto& style = siteStyle(site.source);
+    std::string note;
+    if (site.sect != Sect::Count)
+    {
+        const auto& sect = Sects[id(site.sect)];
+        note = std::format("{}  ·  {}\n{}", sect.name, sect.drill().name, sect.drill().tactic);
+    }
+    else note = site.room >= 0 ? "由燈籠旁的門口進入，靠近即可探索。" : "靠近即可探索。";
     preview(anchor, std::format("{}   ·   {} 丈", siteName(site.source), distanceTo(site.position, player)),
-        style.hint, style.tint, site.room >= 0 ? "由燈籠旁的門口進入，靠近即可探索。" :
-        isChallenge(site.source) ? "靠近後可選擇挑戰或帶走其他獎勵。" : "靠近即可探索。");
+        style.hint, style.tint, std::move(note));
 }
 
 void centered(const std::string& text, int size, UiRect frame, Color color)
@@ -171,8 +177,9 @@ void stageStrip(Stage stage, UiRect box)
 {
     auto* renderer = UIRenderer::getInstance();
     renderer->pushClip(box);
-    const int width = std::max(box.w, box.h * 624 / 93);
-    asset("chess-stage-strips", Stages[id(stage)].strip, {box.x + (box.w - width)/2, box.y, width, box.h});
+    const int height = std::max(box.h, (box.w * 93 + 623) / 624);
+    const int width = height * 624 / 93;
+    asset("chess-stage-strips", Stages[id(stage)].strip, {box.x + (box.w-width)/2, box.y + (box.h-height)/2, width, height});
     renderer->popClip();
 }
 

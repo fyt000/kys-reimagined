@@ -16,7 +16,6 @@
 
 namespace KysChess::Swarm
 {
-enum class Kind { Foot, Runner, Guard, Archer, Rider, Elite, Boss, Echo, Keeper, Champion, Duelist };
 enum class Visual { Impact, Ring, Chain, Dash, Flash };
 enum class Loot { Jade, Medicine, Magnet, Coin, Chest };
 
@@ -69,18 +68,17 @@ struct Enemy
     int phase{};
     int finalDamage{};
     Pointf impact;
-    int style{};
+    Sect sect = Sect::Count;
+    Posting post;
     int pattern{};
     bool diedPoisoned{};
     int lastCounter{};
     Pointf previous = position;
     float previousStride = stride;
+    bool captain() const { return post.captain && post.captain == serial; }
+    const SectInfo& faction() const { return Sects[id(sect)]; }
     bool chilled() const { return unit->status.has(BattleStatusKind::ColdPoison) || unit->status.has(BattleStatusKind::Ice); }
-    bool strong() const
-    {
-        return kind == Kind::Boss || kind == Kind::Elite || kind == Kind::Keeper ||
-            kind == Kind::Champion || kind == Kind::Duelist;
-    }
+    bool strong() const { return isStrong(kind); }
     void windUp(Pointf heading, int frames)
     {
         aim = heading;
@@ -88,12 +86,15 @@ struct Enemy
     }
     bool charges() const
     {
+        if (kind == Kind::Elite)
+            return faction().formation == Formation::Wedge ||
+                (faction().formation == Formation::Cross && pattern % 2 == 0);
         return kind == Kind::Boss || kind == Kind::Rider || kind == Kind::Duelist ||
-            (kind == Kind::Champion && style == 0);
+            (kind == Kind::Champion && faction().style == ChampionStyle::Sword);
     }
     int chargeLength() const { return kind == Kind::Boss || kind == Kind::Champion ? 42 : 31; }
     static constexpr float ChargeStep = 10.2f;
-    int volleySpread() const { return kind == Kind::Keeper ? 3 : kind == Kind::Elite ? 2 : 0; }
+    int volleySpread() const { return kind == Kind::Keeper ? 3 : kind == Kind::Elite && !charges() ? 2 : 0; }
     Pointf shotDirection(int i) const
     {
         const auto v = polar(i * .28f);
@@ -269,6 +270,7 @@ public:
     std::vector<Pickup> loot;
 
     void spawn(Enemy enemy, int hp);
+    void rout(Enemy& enemy);
     void beginStep();
     void advance();
     void refreshBuild();

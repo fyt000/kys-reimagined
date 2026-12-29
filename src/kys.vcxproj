@@ -203,6 +203,7 @@
     <ClInclude Include="SwarmWarnings.h" />
     <ClInclude Include="SwarmCollection.h" />
     <ClInclude Include="SwarmContent.h" />
+    <ClInclude Include="SwarmEncounters.h" />
     <ClInclude Include="SwarmGame.h" />
     <ClInclude Include="SwarmJourney.h" />
     <ClInclude Include="SwarmChart.h" />

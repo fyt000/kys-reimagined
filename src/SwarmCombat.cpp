@@ -156,10 +156,18 @@ void Combat::spawn(Enemy enemy, int hp)
     unit.headId = enemy.head;
     unit.damage.controlImmune = enemy.strong();
     if (enemy.kind == Kind::Boss) unit.damage.minimumHp = hp * 2 / 3;
-    if (enemy.kind == Kind::Guard || (enemy.kind == Kind::Champion && enemy.style == 0))
+    if (enemy.kind == Kind::Guard || (enemy.kind == Kind::Champion && enemy.faction().style == ChampionStyle::Sword)
+        || (enemy.kind == Kind::Elite && enemy.faction().formation == Formation::Wall))
         shield(unit, BattleResource::Shield, hp / 4);
     enemy.unit = &unit;
     crowd.enemies.push_back(enemy);
+}
+
+void Combat::rout(Enemy& enemy)
+{
+    enemy.post = {};
+    enemy.winding = enemy.charging = 0;
+    immobilize(enemy, player, BattleStatusKind::Stun, ticks(.6f));
 }
 
 void Combat::show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to)

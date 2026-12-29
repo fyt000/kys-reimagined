@@ -159,8 +159,15 @@ private:
         }
         symbol(Icon::Flag, {99, 617, 24, 24});
         if (const auto* pin = chart_.pinned())
+        {
             label(std::format("已標記   {}    {} 丈", siteName(pin->source), distanceTo(pin->position, player)),
                 18, 135, 620, siteStyle(pin->source).tint);
+            if (pin->sect != Sect::Count)
+            {
+                const auto& sect = Sects[id(pin->sect)];
+                label(std::format("{}   ·   {}", sect.name, sect.drill().name), 17, 403, 621, ink);
+            }
+        }
         else label("在圖中點選圖示，即可在戰場上追蹤方位。", 18, 135, 620, ink);
         label("開圖時暫停計時", 16, 721, 623, muted);
     }
@@ -454,7 +461,7 @@ void Chart::draw(UiRect frame, float scale, bool expanded, FrameSample sample)
         if (!sight_.visible(position)) continue;
         const auto p = at(position);
         if (frame.contains(p)) symbol(Icon::Duel, badgeBox(p, expanded ? 23 : 16),
-            enemy.kind == Kind::Keeper ? context : Color{254, 111, 95, 255});
+            enemy.kind == Kind::Keeper ? context : enemy.kind == Kind::Elite ? gold : Color{254, 111, 95, 255});
     }
     const auto* goal = pin ? pin :
         f.world.shrineOpen() && !f.world.shrine().visited ? &f.world.shrine() :

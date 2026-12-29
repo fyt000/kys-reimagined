@@ -132,6 +132,15 @@ World::World(const Expedition& expedition) : surfaces_(Tiles * Tiles), walls_(Ac
     {
         auto& site = sites_[i];
         site.variation = static_cast<std::uint32_t>(random.nextRaw(ChessRngStream::MapSelection));
+        // Arsenals and forges supply the closest training court, so nearby
+        // encounters have the same uniforms regardless of the approach.
+        auto source = site.source;
+        if (source == Source::Forge || source == Source::Arsenal)
+            source = std::ranges::min_element(sites_, {}, [&](const Landmark& other) {
+                return isChallenge(other.source) ? lengthSquared(other.position-site.position) :
+                    std::numeric_limits<float>::max();
+            })->source;
+        site.sect = garrison(stage_, source);
         if (isChallenge(site.source) || site.source == Source::Spring || site.source == Source::Map)
         {
             court(site);
@@ -368,6 +377,44 @@ const Landmark* World::nearest(Pointf position, bool skipChallenges) const
         result = &site;
     }
     return result;
+}
+
+const Landmark* World::outpost(Pointf position, float radius) const
+{
+    const Landmark* result{};
+    float best = radius * radius;
+    for (const auto& site : sites_)
+    {
+        if (site.sect == Sect::Count || !marked(site, false)) continue;
+        const float distance = lengthSquared(site.position - position);
+        if (distance >= best) continue;
+        result = &site;
+        best = distance;
+    }
+    return result;
+}
+
+const Landmark* World::alert(Pointf position)
+{
+    for (auto& site : sites_)
+    {
+        if (site.sect == Sect::Count || site.alerted || !marked(site, false)) continue;
+        if (lengthSquared(site.position - position) >= 676 * 676) continue;
+        site.alerted = true;
+        return &site;
+    }
+    return nullptr;
+}
+
+Pointf World::muster(const Landmark& site, Pointf player) const
+{
+    // The far gate keeps the guards out of sight until they enter the hall.
+    // In an open court the guard advances across the objective instead.
+    if (site.room < 0) return site.position + direction(site.position - player) * 168;
+    const auto& room = rooms_[site.room];
+    const int side = dot(room.door(1) - room.center, player - room.center) < 0 ? 1 : -1;
+    const auto gate = room.door(side);
+    return gate + direction(gate - room.center) * 65;
 }
 
 std::optional<Source> World::visit(Pointf position, bool skipChallenges)

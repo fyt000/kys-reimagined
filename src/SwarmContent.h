@@ -174,20 +174,6 @@ struct TierInfo
     int reward;
 };
 
-struct ChampionInfo
-{
-    const char* name;
-    int head;
-    const char* hint;
-};
-
-inline constexpr std::array Champions{
-    ChampionInfo{"追風劍使", 22, "蓄勢突進，側閃後反擊"},
-    ChampionInfo{"飛花針使", 27, "針雨迴旋，從缺口穿過"},
-    ChampionInfo{"鎮嶽掌使", 62, "掌印逐圈收攏，趁隙離陣"}
-};
-inline constexpr int ChampionInterval = 45;
-
 struct PageInfo
 {
     const char* name;

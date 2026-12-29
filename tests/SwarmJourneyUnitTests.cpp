@@ -257,8 +257,9 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
         REQUIRE(game.ship(Slot::Charm));
         f.frame = ticks(float(game.bossTime())) - 1;
         game.tick({});
-        REQUIRE(game.boss());
-        game.boss()->unit->vitals.hp = 0;
+        REQUIRE(game.duel());
+        REQUIRE(game.duel()->kind == Kind::Boss);
+        game.duel()->unit->vitals.hp = 0;
         nextStep(game);
         REQUIRE(game.outcome() == Outcome::Victory);
         CHECK(f.record.finds.trophy == Piece{Gear::Mercy, 2});
@@ -1185,7 +1186,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
     SECTION("The quake stays anchored, respects resistance and does not shorten an existing freeze")
     {
         f.spawn({.position = {79, 0}, .serial = 1, .radius = 12}, 10000);
-        f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Champion, .radius = 12, .style = 1}, 10000);
+        f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Champion, .radius = 12, .sect = Sect::Venoms}, 10000);
         f.spawn({.position = {0, 104}, .serial = 3, .radius = 12}, 10000);
         f.spawn({.position = {0, 200}, .serial = 4, .radius = 12}, 10000);
         BattleStatusSystem::apply(*enemies[2].unit,

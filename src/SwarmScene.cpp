@@ -271,7 +271,9 @@ private:
                     : std::format("最佳擊破   {}    存活 {}", record.bestKills, duration(record.bestSeconds));
                 auto anchor = stages_[i]->bounds();
                 anchor.x = std::max(anchor.x, 605);
-                return preview(anchor, Stages[i].boss, Stages[i].danger, negative, note);
+                const auto& host = Sects[id(Territories[i].home)];
+                return preview(anchor, Stages[i].boss, Stages[i].danger, negative,
+                    std::format("{}  ·  {}\n{}", host.name, host.drill().name, note));
             }
         for (int i = 0; i < id(Hero::Count); ++i)
             if (inspecting(heroes_[i]->interaction()))

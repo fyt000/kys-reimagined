@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Point.h"
-#include "SwarmBuild.h"
+#include "SwarmEncounters.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +22,8 @@ struct Landmark
     bool visited{};
     int room = -1;
     std::uint32_t variation{};
+    Sect sect = Sect::Count;
+    bool alerted{};
 };
 
 enum class House { Tea, Cottage, Shrine, Pagoda, Inn, Pavilion, Smithy, Tomb, Palace, Library, Herbs, Stupa };
@@ -99,6 +101,9 @@ public:
     bool scrollKnown() const { return scrollKnown_; }
     bool marked(const Landmark& site, bool skipChallenges) const;
     const Landmark* nearest(Pointf position, bool skipChallenges = false) const;
+    const Landmark* outpost(Pointf position, float radius) const;
+    const Landmark* alert(Pointf position);
+    Pointf muster(const Landmark& site, Pointf player) const;
     std::optional<Source> visit(Pointf position, bool skipChallenges = false);
     float trail(Pointf position) const;
     void resolve(Pointf& position, float radius, Pointf velocity) const;

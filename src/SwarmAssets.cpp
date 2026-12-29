@@ -6,7 +6,7 @@
 #include "ChessMagicDefinition.h"
 #include "ChessRoleDefinition.h"
 #include "ScenePreloader.h"
-#include "SwarmBuild.h"
+#include "SwarmEncounters.h"
 #include "TextureManager.h"
 
 #include <algorithm>
@@ -27,7 +27,7 @@ namespace Hub = ChessHubKitSprite;
 namespace Nature = NatureKitSprite;
 namespace Snow = SnowKitSprite;
 namespace Palace = PalaceKitSprite;
-namespace Sect = SectKitSprite;
+namespace SectArt = SectKitSprite;
 
 void selectFrames(std::set<int>& frames, const BattleVfxClip& clip)
 {
@@ -54,12 +54,12 @@ constexpr Table<Stage, Theme> Themes{{
             nature(Nature::kWildflowersFlip), nature(Nature::kTallGrass)},
         {186, 172, 165, 255}, {255, 179, 205, 249}, hub(Hub::kPeachPaving), {255, 228, 217, 255},
         {hub(Hub::kGardenLamp), hub(Hub::kPalePeachTree), hub(Hub::kMoonGate)}},
-    {BiomeThemeOverride::SongshanAutumn, sect(Sect::kGroundGraniteRidgeBase),
-        {sect(Sect::kTreeGinkgo), sect(Sect::kTreeGinkgoFlip), sect(Sect::kBronzeCauldron), nature(Nature::kTreeMaple)},
+    {BiomeThemeOverride::SongshanAutumn, sect(SectArt::kGroundGraniteRidgeBase),
+        {sect(SectArt::kTreeGinkgo), sect(SectArt::kTreeGinkgoFlip), sect(SectArt::kBronzeCauldron), nature(Nature::kTreeMaple)},
         {nature(Nature::kDecalFallenLeaves), nature(Nature::kDecalFallenLeaves),
-            nature(Nature::kDecalPebbles), sect(Sect::kTrainingDummy)},
-        {204, 184, 168, 255}, {255, 187, 72, 196}, sect(Sect::kGroundTempleStoneBase), {229, 195, 153, 239},
-        {sect(Sect::kWarBanner), sect(Sect::kWarBannerFlip), hub(Hub::kSectGongStand)}},
+            nature(Nature::kDecalPebbles), sect(SectArt::kTrainingDummy)},
+        {204, 184, 168, 255}, {255, 187, 72, 196}, sect(SectArt::kGroundTempleStoneBase), {229, 195, 153, 239},
+        {sect(SectArt::kWarBanner), sect(SectArt::kWarBannerFlip), hub(Hub::kSectGongStand)}},
     {BiomeThemeOverride::SnowPeak, snow(Snow::kGroundSnowBase),
         {snow(Snow::kTreeSpruceFlip), snow(Snow::kTreeSnowPine), snow(Snow::kTreeHemlock), snow(Snow::kBoulderLarge)},
         {snow(Snow::kBoulderSmall), snow(Snow::kBoulderMedium),
@@ -68,7 +68,7 @@ constexpr Table<Stage, Theme> Themes{{
         {Pack::Riverside, RiversideKitSprite::kSnowTrackBase}, {179, 204, 237, 229},
         {snow(Snow::kTreeHemlockFlip), hub(Hub::kStarLamp), snow(Snow::kTreeSnowPineFlip)}},
     {BiomeThemeOverride::SanctumGauntlet, {Pack::MountainCave, CaveKitSprite::kGroundCaveFloorBase},
-        {hub(Hub::kSanctumAltar), nature(Nature::kTaihuRock), sect(Sect::kBronzeCauldron), hub(Hub::kStarPillar)},
+        {hub(Hub::kSanctumAltar), nature(Nature::kTaihuRock), sect(SectArt::kBronzeCauldron), hub(Hub::kStarPillar)},
         {palace(Palace::kBrazier), nature(Nature::kDecalPebbles), hub(Hub::kBeacon), nature(Nature::kBoulderBasin)},
         {233, 139, 119, 255}, {255, 138, 53, 227}, hub(Hub::kStarPaving), {225, 155, 161, 205},
         {hub(Hub::kBeacon), hub(Hub::kBeacon), hub(Hub::kArmillary)}},
@@ -137,7 +137,6 @@ void Assets::menu(LoadQueue& queue)
     queue.addTextureGroup("秘境畫卷", "chess-stage-strips", LoadPolicy::Required);
     for (const auto& hero : Heroes) queue.addTexture("俠客", "head", hero.head, LoadPolicy::Required);
     for (const auto& stage : Stages) queue.addTexture("夢主", "head", stage.bossHead, LoadPolicy::Required);
-    for (const auto& foe : Champions) queue.addTexture("強敵", "head", foe.head, LoadPolicy::Required);
     std::set<int> icons{0, 5, 12, 18, 23, 28, 31, 69, 85, 144, 194};
     for (const auto& art : Arts) icons.insert(art.icon);
     for (const auto& entry : Manuals) icons.insert(entry.item);
@@ -174,16 +173,16 @@ TextureWarpper* Assets::floor(Surface kind, int x, int y) const
     if (kind == Surface::Pond) return world(WorldArt::Water, (y & 3) + 4*(x & 3));
     if (kind == Surface::Slate) return world(WorldArt::Slate, (y & 7) + 8*(x & 7));
     if (kind == Surface::Marble) return sprite(palace(Palace::kGroundTerraceBase + variant));
-    return sprite(sect((kind == Surface::Boards ? Sect::kGroundWoodPlankBase : Sect::kGroundTempleStoneBase) + variant));
+    return sprite(sect((kind == Surface::Boards ? SectArt::kGroundWoodPlankBase : SectArt::kGroundTempleStoneBase) + variant));
 }
 
 BiomeKitSpriteRef Assets::wall(House house, int ports) const
 {
     if (house == House::Palace || house == House::Library) return palace(Palace::kIntWallBase + ports);
-    if (house == House::Tomb || house == House::Smithy) return sect(Sect::kStoneHallWallBase + ports);
+    if (house == House::Tomb || house == House::Smithy) return sect(SectArt::kStoneHallWallBase + ports);
     if (house == House::Shrine || house == House::Pagoda || house == House::Stupa)
-        return sect(Sect::kShaolinWallBase + ports);
-    return sect(Sect::kWhiteWallBase + ports);
+        return sect(SectArt::kShaolinWallBase + ports);
+    return sect(SectArt::kWhiteWallBase + ports);
 }
 
 void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expedition expedition)
@@ -218,17 +217,17 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
         });
     for (int i = 0; i < 16; ++i)
     {
-        for (int start : {Sect::kGroundWoodPlankBase, Sect::kGroundTempleStoneBase,
-            Sect::kShaolinWallBase, Sect::kWhiteWallBase, Sect::kStoneHallWallBase, Sect::kWoodFenceBase})
+        for (int start : {SectArt::kGroundWoodPlankBase, SectArt::kGroundTempleStoneBase,
+            SectArt::kShaolinWallBase, SectArt::kWhiteWallBase, SectArt::kStoneHallWallBase, SectArt::kWoodFenceBase})
             required[Pack::MountainSect].insert(start+i);
         required[Pack::PalaceEstate].insert(Palace::kIntWallBase+i);
         required[Pack::PalaceEstate].insert(Palace::kBalustradeBase+i);
         required[Pack::PalaceEstate].insert(Palace::kGroundTerraceBase+i);
     }
     for (int i = 0; i < 64; ++i) required[Pack::ChessHubs].insert(Hub::kStarChart+i);
-    for (int i : {Sect::kWarBanner, Sect::kWarBannerFlip, Sect::kBronzeCauldron,
-        Sect::kMeditationCushion, Sect::kCottageBed, Sect::kCottageWaterVat,
-        Sect::kCottageCabinetClosed, Sect::kCeladonBambooVase, Sect::kStoneGoTable, Sect::kStoneStool})
+    for (int i : {SectArt::kWarBanner, SectArt::kWarBannerFlip, SectArt::kBronzeCauldron,
+        SectArt::kMeditationCushion, SectArt::kCottageBed, SectArt::kCottageWaterVat,
+        SectArt::kCottageCabinetClosed, SectArt::kCeladonBambooVase, SectArt::kStoneGoTable, SectArt::kStoneStool})
         required[Pack::MountainSect].insert(i);
     for (int i : {Palace::kBookshelfSe, Palace::kBookshelfSw, Palace::kBonsaiStand, Palace::kDeskSw,
         Palace::kArmchairSe, Palace::kBrazier, Palace::kStoneLionSe, Palace::kStoneLionSw, Palace::kFloorLamp})
@@ -246,6 +245,12 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
     for (const auto& [key, role] : content.roles()) roster.insert(role.HeadID);
     const int hero = Heroes[id(expedition.hero)].head;
     const int boss = Stages[id(stage_)].bossHead;
+    for (const auto sect : Territories[id(stage_)].factions())
+    {
+        const auto& info = Sects[id(sect)];
+        queue.addTexture("精銳", "head", info.elite.head, LoadPolicy::Required);
+        queue.addTexture("強敵", "head", info.champion.head, LoadPolicy::Required);
+    }
     fighters_.resize(*roster.rbegin() + 1);
     // One request for the calibrated cast. The active hero and boss need their complete animation strips.
     queue.addTextureGroup("墨影身法", "fight/swarm", LoadPolicy::Required, {}, std::nullopt,

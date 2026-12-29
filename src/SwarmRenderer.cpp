@@ -1356,6 +1356,9 @@ void Renderer::drawSprites(int frame)
     for (const auto& sprite : sprites_)
         if (sprite.wall) opacity = std::min(opacity, wallContactOpacity(foot, ground(sprite.foot), 36));
     auto hero = WallFade::classic({center.x, center.y}, opacity, .72f);
+    // Several wall tiles can overlap at a corner. Keep the player's torso
+    // readable through the stack without fading the whole building.
+    hero.coreFraction = .59f;
     // Use the chess wall mask on foreground fighters too. Only the part
     // between the camera and the hero's torso recedes, preserving foot order.
     const WallFade focus{{center.x, center.y - 32}, .10f * (1 - pressure_),
@@ -1371,8 +1374,8 @@ void Renderer::drawSprites(int frame)
             if (pressure_ > 0)
                 ellipse(center - Pointf{0, 31}, 57, 65, {}, fade({12, 17, 19, 222}, pressure_));
             passedHero = true;
-            wallFades_.markDrawn(0);
-            hero.opacity = wallFadeOpacity(1.f);
+            hero.opacity = .19f;
+            wallFades_.markDrawn(0, hero.opacity);
         }
         else if (sprite.fighter)
         {

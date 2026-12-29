@@ -64,9 +64,16 @@ struct Trial
 
 enum class Notice
 {
-    None, TrialWon, TrialLost, Ambush, Elite, Boss, Revived, Mastery, Treasure, Rest, Bank, Power,
-    Clue, Keeper, Page, Intercept, Champion, ChampionDown, Seal, Map, Courier, Stamp, Compass,
-    ShrineOpen, ShrineFound, Equipped, Tempered, Sent, Path, Trait
+    None, TrialWon, TrialLost, Boss, Revived, Mastery, Treasure, Rest, Bank, Power, Clue, Keeper,
+    Page, Intercept, ChampionDown, Seal, Map, Courier, Stamp, Compass, ShrineOpen, ShrineFound,
+    Equipped, Tempered, Sent, Path, Trait, Crossover, Ambush, Elite, Champion
+};
+
+struct Opponent
+{
+    const char* name;
+    int head;
+    const char* hint;
 };
 
 // The only clock is a fixed simulation step. Decisions, pause screens and loading never advance it.
@@ -93,19 +100,21 @@ public:
     Notice notice() const { return noticeTime_ ? notice_ : Notice::None; }
     int experienceNeeded() const;
     int bossTime() const { return Stages[id(fight_.expedition.stage)].seconds; }
-    int nextEncounter() const { return nextChampion_ <= bossTime() - 30 ? nextChampion_ : bossTime(); }
-    int championStyle(int second) const;
-    const Enemy* boss() const;
-    const Enemy* champion() const;
+    int nextEncounter() const { return nextChampion_ <= bossTime() - ChampionCutoff ? nextChampion_ : bossTime(); }
+    Sect localFaction() const;
+    Opponent opponent(const Enemy* current) const;
+    Sect announcedSect() const { return announced_; }
+    const Enemy* duel() const;
     int wave() const { return 1 + fight_.frame / ticks(30); }
 
 private:
     Combat fight_;
-    std::vector<int> heads_;
+    Roster roster_;
     std::optional<Offer> offer_;
     Outcome outcome_{};
     Trial trial_;
     Notice notice_{};
+    Sect announced_ = Sect::Count;
     int noticeTime_{};
     int nextSerial_{};
     int pendingChests_{};
@@ -113,19 +122,18 @@ private:
     int horseJade_{};
     int legendProgress_{};
     float spawnCredit_{};
-    int nextElite_{};
+    int nextElite_ = ticks(FirstElite);
     int nextChampion_ = ChampionInterval;
-    int nextHazard_{};
+    int nextHazard_ = ticks(14);
     int nextIntercept_ = ticks(38);
     int nextBand_ = ticks(7);
     int ambushUntil_{};
     int bossPattern_{};
-    int bossSerial_{};
-    int nextHead_{};
     bool rested_{};
     std::vector<Pointf> explosions_;
 
-    void notify(Notice notice);
+    bool bossArrived() const { return fight_.record.seconds >= bossTime(); }
+    void notify(Notice notice, Sect sect = Sect::Count);
     void discover(Artifact item);
     void checkLegend();
     void awardTrophy();
@@ -137,16 +145,25 @@ private:
     void collect();
     void battleEvents();
     void intercept();
-    void spawn(Kind kind, Pointf position);
+    void spawn(Kind kind, Pointf position, Sect sect, Posting post = {});
+    struct Squad
+    {
+        Kind leader;
+        Kind wings = Kind::Echo;
+        Kind line = Kind::Echo;
+    };
+    void squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall = nullptr);
+    void advanceBands(float progress);
+    void ambush();
     Pointf spawnPoint(float angle, float distance) const;
     void advanceCrowd();
     void bossAttack(Enemy& boss, Pointf aim);
+    void eliteAttack(Enemy& enemy, Pointf aim);
     void championAttack(Enemy& enemy, Pointf aim);
     void signature(const Enemy& boss, Pointf aim);
     void fatalities();
     void absorb();
     void updateTrial();
     void startTrial(Source source);
-    void shuffleHeads();
 };
 } // namespace KysChess::Swarm

@@ -230,14 +230,19 @@ public:
     void clear() { fighters_.clear(); }
     void add(int id, Pointf foot, WallFade fade) { fighters_.push_back({id, foot, fade}); }
     // Actors already submitted in painter order need no speculative contact or ID lookup.
-    void addDrawn(WallFade fade) { fighters_.push_back({-1, {}, fade, true}); }
+    void addDrawn(WallFade fade)
+    {
+        fade.opacity = wallFadeOpacity(1.f);
+        fighters_.push_back({-1, {}, fade, true});
+    }
 
-    void markDrawn(int id)
+    void markDrawn(int id, float foregroundOpacity = wallFadeOpacity(1.f))
     {
         for (auto& fighter : fighters_)
             if (fighter.id == id)
             {
                 fighter.drawn = true;
+                fighter.fade.opacity = foregroundOpacity;
                 return;
             }
     }
@@ -250,11 +255,9 @@ public:
         for (const auto& fighter : fighters_)
         {
             if (!fighter.fade.intersects(bounds)) continue;
-            auto fade = fighter.fade;
-            if (fighter.drawn) fade.opacity = wallFadeOpacity(1.f);
-            else if (fade.opacity == 1.f || std::abs(fighter.foot.x - center.x)
-                + std::abs(fighter.foot.y - center.y) > 3 * tileWidth + WallStanceMargin) continue;
-            nearby_.push_back(fade);
+            if (!fighter.drawn && (fighter.fade.opacity == 1.f || std::abs(fighter.foot.x - center.x)
+                + std::abs(fighter.foot.y - center.y) > 3 * tileWidth + WallStanceMargin)) continue;
+            nearby_.push_back(fighter.fade);
         }
         return nearby_;
     }

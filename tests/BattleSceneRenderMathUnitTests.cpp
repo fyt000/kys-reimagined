@@ -93,6 +93,27 @@ TEST_CASE("Crowd contacts fade only intersecting walls in the current draw", "[b
     CHECK(contacts.forWall(face, center, 36).empty());
 }
 
+TEST_CASE("A SWARM foreground fade stays local to its fighter and keeps the chess default", "[battle][scene_render_math][swarm]")
+{
+    using namespace BattleSceneRenderMath;
+    FighterWallFades contacts(std::pmr::get_default_resource(), 2);
+    const SDL_FRect face{10, 20, 180, 150};
+    const Pointf center{100, 220};
+    contacts.add(1, center, WallFade::classic({60,126}, 1, .5f));
+    contacts.add(2, center, WallFade::classic({140,126}, 1, .5f));
+    CHECK(contacts.forWall(face, center, 36).empty());
+    contacts.markDrawn(1, .2f);
+    contacts.markDrawn(2);
+    for (const auto join : {Pointf{82,220}, Pointf{118,220}})
+    {
+        const auto fades = contacts.forWall(face, join, 36);
+        REQUIRE(fades.size() == 2);
+        CHECK(wallOpacityAt(fades, {60,100}) == .2f);
+        CHECK(wallOpacityAt(fades, {100,100}) == 1.f);
+        CHECK(wallOpacityAt(fades, {140,100}) == wallFadeOpacity(1.f));
+    }
+}
+
 TEST_CASE("Fighter calibration preserves pivot-relative contacts through cropping", "[battle][scene_render_math][fighter]")
 {
     const auto poses = KysChess::readFighterPoses(

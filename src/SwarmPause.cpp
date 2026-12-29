@@ -15,16 +15,6 @@
 
 namespace KysChess::Swarm
 {
-const Enemy* duel(const Game& game)
-{
-    if (const auto* boss = game.boss()) return boss;
-    if (const auto* champion = game.champion()) return champion;
-    const auto& f = game.fight();
-    if (!f.world.scroll().visited || f.record.recovered) return nullptr;
-    const auto keeper = std::ranges::find(f.crowd.enemies, Kind::Keeper, &Enemy::kind);
-    return keeper == f.crowd.enemies.end() ? nullptr : &*keeper;
-}
-
 namespace
 {
 using namespace ChessUiStyle;
@@ -63,11 +53,9 @@ public:
         stat(Icon::Dice, "剩餘重選", std::to_string(f.build.rerolls()), "遇到可重選的獎勵時，消耗一次以更換選項。");
         const auto& hero = Heroes[id(f.expedition.hero)];
         column(0, *f.player.unit, hero.name, hero.head);
-        if (const auto* enemy = duel(game))
+        if (const auto* enemy = game.duel())
         {
-            const auto name = enemy->kind == Kind::Keeper ? "守卷人" : enemy->kind == Kind::Champion ?
-                Champions[enemy->style].name : Stages[id(f.expedition.stage)].boss;
-            column(1, *enemy->unit, name, enemy->head);
+            column(1, *enemy->unit, game.opponent(enemy).name, enemy->head);
         }
         if (pages_ > 1)
         {
@@ -205,6 +193,72 @@ private:
     }
 };
 
+class FactionDetails final : public InspectionPage
+{
+public:
+    explicit FactionDetails(const Game& game) : run_(game.fight().expedition), order_(arrivalOrder(run_))
+    {
+        const auto* enemy = game.duel();
+        const auto active = enemy ? enemy->sect : game.localFaction();
+        for (int i = 0; i < int(tabs_.size()); ++i)
+        {
+            const auto& sect = Sects[id(order_[i])];
+            const auto box = UiGeometry::gridCell({180,180,920,54}, i, 3, 1, {12,0});
+            tabs_[i] = addChild<Button>(sect.name, box, 19, false);
+            tabs_[i]->onClick([this,i] { select(i); });
+            if (active == order_[i]) selected_ = i;
+        }
+        select(selected_);
+        tabs_[selected_]->focus();
+        addChild<Button>("返回", UiRect{960,111,140,48}, 18, false, Icon::Left)->onClick(backAction());
+        addHint(*this, Banner, "破陣", "趁陣形未散前擊破領隊，仍在陣中的部眾會短暫暈眩。",
+            gold, "繞過牆角、穿門或拉開距離，也能拆散隊形。");
+    }
+
+private:
+    const Expedition& run_;
+    std::array<Sect,3> order_;
+    std::array<Button*,3> tabs_{};
+    int selected_{};
+    static constexpr UiRect Banner{180,250,920,126};
+
+    void select(int index)
+    {
+        selected_ = index;
+        for (int i = 0; i < int(tabs_.size()); ++i) tabs_[i]->selected = i == index;
+    }
+
+    void draw() override
+    {
+        const auto sect = order_[selected_];
+        const auto& info = Sects[id(sect)];
+        const auto& drill = info.drill();
+        inspectionSurface({154,86,972,548});
+        label("門派情報", 24, 184, 123, gold);
+        label(Stages[id(run_.stage)].name, 18, 312, 127, ink);
+        stageStrip(run_.stage, Banner);
+        UIRenderer::getInstance()->fillColor({12,16,17,158}, Banner.x, Banner.y, Banner.w, Banner.h);
+        const auto site = Territories[id(run_.stage)].court(sect);
+        label(std::format("駐守{}", siteName(site)), 24, 204, 277, gold);
+        alignRight(drill.name, 18, 1075, 281, ink);
+        label(drill.tactic, 19, 204, 327, ink);
+        const auto officer = [&](int x, const Officer& person, const char* rank, const std::string& note,
+            const char* hint, Color tone) {
+            panel({x,392,452,154}, panelFill);
+            asset("head", person.head, {x+14,418,100,100});
+            label(rank, 17, x+132, 415, tone);
+            alignRight(note, 16, x+430, 416, muted);
+            label(person.name, 22, x+132, 450, ink);
+            label(hint, 17, x+132, 489, ink, 304, 2, 6);
+        };
+        officer(180, info.elite, "精銳", "擊破獲得寶匣", drill.eliteMove, gold);
+        officer(648, info.champion, "強敵", duration((selected_+1)*ChampionInterval)+" 首次現身",
+            ChampionHints[id(info.style)], negative);
+        label("先破領隊，陣中部眾會短暫暈眩。", 17, 184, 577, muted);
+        alignRight(std::format("{} 起   ·   各路群俠加入混戰", duration(crossover(run_.stage))), 17, 1096, 577, context);
+    }
+};
+
 class ExpeditionDetails final : public InspectionPage
 {
 public:
@@ -215,6 +269,11 @@ public:
         const auto& page = Pages[stage];
         addHint(*this, Strip, Stages[stage].name, Stages[stage].story, gold, Tiers[id(f.expedition.tier)].description);
         addHint(*this, Manuscript, page.name, page.passage, context, page.technique);
+        addChild<Button>("門派情報", UiRect{777,111,166,48}, 18, false)->onClick(
+            [&game](UiFlow ui) -> UiTask<> {
+                FactionDetails factions(game);
+                co_await ui.run(factions);
+            });
         if (f.expedition.page != Stage::Count)
         {
             const auto& carried = Pages[id(f.expedition.page)];
@@ -241,17 +300,14 @@ private:
         label("秘境進度", 24, 222, 123, gold);
         label(std::format("{}   ·   {}   ·   第 {} 波", stage.name, Tiers[id(run.tier)].name, game_.wave()), 18, 380, 127, ink);
         stageStrip(run.stage, Strip);
-        const auto* enemy = duel(game_);
+        const auto* enemy = game_.duel();
         const bool final = enemy ? enemy->kind == Kind::Boss : game_.nextEncounter() == game_.bossTime();
-        const bool keeper = enemy && enemy->kind == Kind::Keeper;
-        const auto& foe = Champions[enemy && !final && !keeper ? enemy->style : game_.championStyle(game_.nextEncounter())];
-        const auto portrait = keeper ? enemy->head : final ? stage.bossHead : foe.head;
-        const auto name = keeper ? "守卷人" : final ? stage.boss : foe.name;
+        const auto foe = game_.opponent(enemy);
         panel({180,301,448,118}, panelFill);
-        asset("head", portrait, {196,320,76,76});
-        label(name, 21, 288, 322, gold);
+        asset("head", foe.head, {196,320,76,76});
+        label(foe.name, 21, 288, 322, gold);
         alignRight(enemy ? "交戰中" : std::format("{} 現身",duration(game_.nextEncounter())), 17, 608, 325, negative);
-        label(keeper ? "擊敗守卷人，奪回殘卷。" : final ? stage.danger : foe.hint, 17, 288, 363, ink, 316, 2);
+        label(foe.hint, 17, 288, 359, ink, 316, 2);
         if (!final)
         {
             asset("head", stage.bossHead, {198,450,62,62});

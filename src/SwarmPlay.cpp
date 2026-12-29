@@ -82,7 +82,7 @@ public:
         vitals_ = addChild<UiRegion>(Vitals);
         encounter_ = addChild<UiRegion>();
         vitals_->onClick(resultAction(Break::Effects));
-        encounter_->onClick([this] { complete(duel(game_) ? Break::Effects : Break::Progress); });
+        encounter_->onClick([this] { complete(game_.duel() ? Break::Effects : Break::Progress); });
     }
 
     Art selectedArt() const { return selectedArt_; }
@@ -206,7 +206,7 @@ private:
     void layout() override
     {
         const auto& f = game_.fight();
-        const auto* enemy = duel(game_);
+        const auto* enemy = game_.duel();
         vitals_->setFrame(withBadges(Vitals, *f.player.unit));
         encounter_->setFrame(enemy ? withBadges(Duel, *enemy->unit) : Timer);
         skillCount_ = 0;
@@ -309,7 +309,7 @@ private:
             else if (pack_->bounds().contains(event.uiPosition) || (story_->getVisible() && story_->bounds().contains(event.uiPosition)))
                 complete(Break::Pack);
             else if (vitals_->bounds().contains(event.uiPosition)) complete(Break::Effects);
-            else if (encounter_->bounds().contains(event.uiPosition)) complete(duel(game_) ? Break::Effects : Break::Progress);
+            else if (encounter_->bounds().contains(event.uiPosition)) complete(game_.duel() ? Break::Effects : Break::Progress);
             else if (PauseArea.contains(event.uiPosition)) complete(Break::Pause);
             else if (DashArea.contains(event.uiPosition)) dash_ = true;
             else if (CounterArea.contains(event.uiPosition)) requestCounter();
@@ -427,15 +427,15 @@ private:
         ui->fillColor(line, box.x + 88, box.y + 11, 1, box.h - 22);
         if (enemy)
         {
-            const auto& stage = Stages[id(f.expedition.stage)];
             const bool keeper = enemy->kind == Kind::Keeper;
             const bool champion = enemy->kind == Kind::Champion;
-            const auto name = keeper ? "守卷人" : champion ? Champions[enemy->style].name : stage.boss;
+            const auto name = game_.opponent(enemy).name;
             const auto accent = keeper ? context : enemy->unit->invincible ? gold : negative;
             if (keeper) symbol(Icon::Book, {box.x + 103, box.y + 15, 30, 30}, context);
             else asset("head", enemy->head, {box.x + 94, box.y + 6, 48, 48});
             const int x = box.x + 150, y = box.y + 11;
-            const auto phase = keeper ? "奪卷" : champion ? enemy->unit->vitals.hp*2 < enemy->unit->vitals.maxHp ? "狂怒" : "強敵" :
+            const auto phase = keeper ? "奪卷" : enemy->kind == Kind::Elite ? "精銳" :
+                champion ? enemy->unit->vitals.hp*2 < enemy->unit->vitals.maxHp ? "狂怒" : "強敵" :
                 enemy->unit->invincible ? "護體" : std::format("第 {} 式", enemy->phase+1);
             label(name, 18, x, y, ink);
             label(phase, 15, x + 90, y + 2, accent);
@@ -635,16 +635,18 @@ private:
         {
             const auto box = encounter_->bounds();
             const auto& stage = Stages[id(f.expedition.stage)];
-            const auto* enemy = duel(game_);
+            const auto* enemy = game_.duel();
             auto details = enemy ? conditions(f, enemy->unit->id) : std::string{};
             if (!details.empty()) details += "\n";
             if (enemy && enemy->kind == Kind::Keeper)
                 return preview(box, "守卷人", Pages[id(f.expedition.stage)].technique, context, details + "擊破後尋回殘卷");
-            const bool final = enemy ? enemy->kind == Kind::Boss : game_.nextEncounter() == game_.bossTime();
-            const auto& foe = Champions[enemy && !final ? enemy->style : game_.championStyle(game_.nextEncounter())];
+            const auto foe = game_.opponent(enemy);
+            if (enemy && enemy->kind == Kind::Elite)
+                return preview(box, std::format("{}  ·  {}", enemy->faction().name, foe.name), foe.hint, negative,
+                    details + "擊破精銳可得寶匣，仍在陣中的部眾會短暫暈眩。");
             const auto sky = f.world.climate(f.frame, f.player.position).sky;
-            return preview(box, std::format("{}  ·  {}", enemy ? "交戰中" : "下一戰", final ? stage.boss : foe.name),
-                final ? stage.danger : foe.hint, negative, details + std::format("{}  ·  第{}波  ·  夢主 {} 現身",
+            return preview(box, std::format("{}  ·  {}", enemy ? "交戰中" : "下一戰", foe.name),
+                foe.hint, negative, details + std::format("{}  ·  第{}波  ·  夢主 {} 現身",
                     weatherName(sky), game_.wave(), duration(stage.seconds)));
         }
     }
@@ -652,24 +654,32 @@ private:
     void draw() override
     {
         const auto& f = game_.fight();
-        const auto* enemy = duel(game_);
+        const auto* enemy = game_.duel();
         markers(f, enemy != nullptr);
         encounter(f, enemy);
         kit(f);
         navigation(f);
         std::string message;
-        if (game_.notice() != Notice::None)
+        if (const auto notice = game_.notice(); notice != Notice::None)
         {
-            constexpr std::array notices{"", "破陣成功，獲得寶匣", "試煉時間已盡", "墨影合圍，準備突圍",
-                "精銳現身，擊破可得寶匣", "夢主現身", "雪蓮護命，重回戰場", "武學與內功融會貫通", "珍寶入手",
+            constexpr std::array notices{"", "破陣成功，獲得寶匣", "試煉時間已盡",
+                "夢主現身", "雪蓮護命，重回戰場", "武學與內功融會貫通", "珍寶入手",
                 "歇腳回復四分之一生命，吸取全場玉露", "已臻圓滿，折為 8 點基礎悟性", "百尺竿頭，本局傷害 +5%",
-                "碑上刻有路引，循青色標記前往藏卷閣", "守卷人現身，擊破青圈中的敵人奪回殘卷", "尋回天書殘卷，結算後可在選單攜帶",
-                "截路陣將至，向兩側閃避", "強敵現身，留意殺招", "擊破強敵，基礎悟性 +8", "踏中鐘印，尋找下一道印記",
+                "碑上刻有路引，循青色標記前往藏卷閣", "守卷人現身   ·   擊敗他奪回殘卷", "尋回天書殘卷，結算後可在選單攜帶",
+                "截路陣將至，向兩側閃避", "擊破強敵，基礎悟性 +8", "踏中鐘印，尋找下一道印記",
                 "拾得山河圖   ·   按 M 開啟地圖", "取得歸雁令   ·   按 I 可寄回一件裝備", "驛使相助   ·   本局多寄一件",
                 "取得尋龍羅盤   ·   探明近處的藏兵閣與歸雁驛", "無名祠已現   ·   循粉色標記入祠", "悟得兩式祕傳，結算後永久保留",
-                "裝備已穿戴   ·   按 I 查看行裝", "淬鍊完成，裝備品級提升", "已交付驛使，結算後入庫", "招式分支已選定", "領悟新特質"};
-            static_assert(notices.size() == id(Notice::Trait) + 1);
-            message = notices[id(game_.notice())];
+                "裝備已穿戴   ·   按 I 查看行裝", "淬鍊完成，裝備品級提升", "已交付驛使，結算後入庫", "招式分支已選定", "領悟新特質",
+                "天書破裂   ·   各路群俠湧入秘境"};
+            static_assert(notices.size() == id(Notice::Ambush));
+            if (notice >= Notice::Ambush)
+            {
+                const auto& sect = Sects[id(game_.announcedSect())];
+                if (notice == Notice::Elite) message = std::format("{}   ·   {}領陣，擊破可得寶匣", sect.name, sect.elite.name);
+                else if (notice == Notice::Champion) message = std::format("{}   ·   {}現身", sect.name, sect.champion.name);
+                else message = std::format("{}合圍   ·   {}", sect.name, sect.drill().tactic);
+            }
+            else message = notices[id(notice)];
         }
         else if (f.player.held != Counter::Count && !f.returns && f.player.borrowedThisDash && f.player.dashDelay)
             message = std::format("借得「{}」   ·   按 Q 或點選還招", Counters[id(f.player.held)].name);

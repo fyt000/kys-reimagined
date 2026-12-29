@@ -35,26 +35,62 @@ float moveSpeed(const Combat& fight, const Battle::BattleRuntimeUnitRecord& unit
     if (unit.status.statuses.empty()) return base;
     return base * (.01f * Battle::effectAndAreaAdjustedSpeed(fight.battle.runtime(), unit.id, 100));
 }
+
+// Read one captain's orders for the following ranks in the same movement pass.
+// The march only supplies a steering goal. Doors, terrain, status and knockback
+// remain authoritative and no fighter is snapped back to a station.
+struct March
+{
+    int captain{};
+    Pointf center;
+    Pointf forward;
+    float spread{};
+
+    Pointf goal(Enemy& e, Pointf player, Pointf aim, float distance2, int frame, float& speed)
+    {
+        if (e.captain())
+        {
+            if (distance2 < 135*135 || e.charging || (e.kind == Kind::Archer && e.winding))
+            {
+                e.post = {};
+                return player;
+            }
+            captain = e.serial;
+            center = e.position;
+            forward = aim;
+            spread = std::min(1.f, (std::sqrt(distance2) - 95) / 210);
+            if (e.faction().formation == Formation::Serpent)
+                return player + perpendicular(aim) * (std::sin(frame * .042f + e.serial) * 155 * spread);
+            return player;
+        }
+        if (captain != e.post.captain || distance2 < 84*84)
+        {
+            e.post = {};
+            return player;
+        }
+        const auto station = center + formationOffset(forward, e.post.offset) * spread;
+        const float error = lengthSquared(station - e.position);
+        if (error > 262 * 262)
+        {
+            e.post = {};
+            return player;
+        }
+        speed = std::min(speed * 1.12f, 9.f * std::sqrt(error));
+        return station;
+    }
+};
 }
 
 Game::Game(Expedition expedition, const Table<Perk, int>& perks, std::span<const int> heads,
     const Battle::BattleAttackTagConfig& tags, Techniques links) :
-    fight_(expedition, perks, tags, std::move(links)), heads_(heads.begin(), heads.end())
+    fight_(expedition, perks, tags, std::move(links)), roster_(expedition.stage, heads)
 {
-    assert(!heads_.empty());
-    shuffleHeads();
-    nextElite_ = ticks(28);
-    nextHazard_ = ticks(14);
-    // Start within sight of the player and a chest. Later arrivals enter from beyond the camera.
-    for (int i = 0; i < 12; ++i)
-        spawn(Kind::Foot, polar(i * Tau / 12 + .21f) * (284 + (i % 3) * 74));
-}
-
-void Game::shuffleHeads()
-{
-    for (int i = int(heads_.size()) - 1; i > 0; --i)
-        std::swap(heads_[i], heads_[fight_.random.nextInt(ChessRngStream::EnemyEquipment, i + 1)]);
-    nextHead_ = 0;
+    // The advance party leaves the east and west halls accessible. A second
+    // detachment closes from farther out as the first one breaks.
+    const auto sect = Territories[id(expedition.stage)].home;
+    const float bearing = 1.22f + (expedition.seed % 71) * .01f;
+    squad(sect, polar(bearing) * -302, 5, {Kind::Foot, Kind::Foot, Kind::Foot});
+    squad(sect, polar(Tau*.5f - bearing) * 483, 7, {Kind::Guard, Kind::Foot, Kind::Foot});
 }
 
 int Game::experienceNeeded() const
@@ -63,32 +99,44 @@ int Game::experienceNeeded() const
     return 3 + level * 2 + (level * level * (level + 8)) / 65;
 }
 
-const Enemy* Game::boss() const
+const Enemy* Game::duel() const
 {
-    if (!bossSerial_) return nullptr;
+    // Keep the first champion on the bar until defeated. A keeper takes
+    // precedence over a nearby elite, even when its escorts arrived first.
+    const Enemy* keeper{};
+    const Enemy* elite{};
     for (const auto& e : fight_.crowd.enemies)
-        if (e.serial == bossSerial_) return &e;
-    return nullptr;
+    {
+        if (e.kind == Kind::Boss || (e.kind == Kind::Champion && !bossArrived())) return &e;
+        if (e.kind == Kind::Keeper) keeper = &e;
+        if (e.kind == Kind::Elite && !elite && e.pattern && lengthSquared(e.position - fight_.player.position) < 510*510)
+            elite = &e;
+    }
+    return keeper ? keeper : elite;
 }
 
-const Enemy* Game::champion() const
+Opponent Game::opponent(const Enemy* current) const
 {
-    const auto& enemies = fight_.crowd.enemies;
-    const auto champion = std::ranges::find(enemies, Kind::Champion, &Enemy::kind);
-    return champion == enemies.end() ? nullptr : &*champion;
+    if (current && current->kind == Kind::Keeper) return {"守卷人", current->head, "擊敗守卷人，奪回殘卷。"};
+    if (current && current->kind == Kind::Elite)
+        return {current->faction().elite.name, current->head, current->faction().drill().eliteMove};
+    if (current ? current->kind == Kind::Boss : nextEncounter() == bossTime())
+    {
+        const auto& stage = Stages[id(fight_.expedition.stage)];
+        return {stage.boss, stage.bossHead, stage.danger};
+    }
+    const auto& sect = current ? current->faction() : Sects[id(championSect(fight_.expedition, nextEncounter()))];
+    return {sect.champion.name, sect.champion.head, ChampionHints[id(sect.style)]};
 }
 
-int Game::championStyle(int second) const
+void Game::notify(Notice notice, Sect sect)
 {
-    return int((fight_.expedition.seed + id(fight_.expedition.stage) + second/ChampionInterval) % Champions.size());
-}
-
-void Game::notify(Notice notice)
-{
+    assert((notice >= Notice::Ambush) == (sect != Sect::Count));
     // Collecting the guardian's chest can open a choice on the very same frame as the recovery.
     if (this->notice() == Notice::Page && (notice == Notice::Treasure || notice == Notice::Bank
         || notice == Notice::Power || notice == Notice::Rest || notice == Notice::Mastery)) return;
     notice_ = notice;
+    announced_ = sect;
     noticeTime_ = ticks(2.4f);
 }
 
@@ -196,7 +244,7 @@ void Game::visit(Source source)
         offer_ = f.build.equipment(f.random, source, grade());
         return;
     case Source::Scroll:
-        spawn(Kind::Keeper, spawnPoint(float(f.player.heading.getAngle()), 266));
+        spawn(Kind::Keeper, f.world.muster(f.world.scroll(), f.player.position), f.world.scroll().sect);
         notify(Notice::Keeper);
         return;
     case Source::Spring:
@@ -370,13 +418,15 @@ Pointf Game::spawnPoint(float angle, float distance) const
     return player + offset;
 }
 
-void Game::spawn(Kind kind, Pointf position)
+void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post)
 {
     auto& f = fight_;
-    // A keeper, three duelists, all timed champions and the final boss can coexist.
-    constexpr int reserve = 1 + 3 + (Stages.back().seconds-30)/ChampionInterval + 1;
-    const bool special = kind == Kind::Boss || kind == Kind::Keeper || kind == Kind::Champion || kind == Kind::Duelist;
-    if (!special && f.crowd.enemies.size() >= Crowd::Capacity-reserve) return;
+    // Even a saturated field has room for all scheduled fights and an active trial.
+    constexpr int longest = std::ranges::max(Stages, {}, &StageInfo::seconds).seconds;
+    constexpr int champions = (longest-ChampionCutoff)/ChampionInterval;
+    constexpr int elites = 1 + (longest-FirstElite-1)/eliteInterval(Tier::Abyss);
+    constexpr int reserve = 3 + 1 + 1 + champions + elites; // Duelists, keeper, boss and reinforcements.
+    if (!isStrong(kind) && f.crowd.enemies.size() >= Crowd::Capacity-reserve) return;
     assert(f.crowd.enemies.size() < Crowd::Capacity);
     const auto& tier = Tiers[id(f.expedition.tier)];
     const auto& type = Types[id(kind)];
@@ -391,15 +441,96 @@ void Game::spawn(Kind kind, Pointf position)
     const float pace = (77 + progress * 52.f + stage * 3) * tier.speed * type.speed;
     const int power = std::max(1, int((type.power + stage + progress * 6) * tier.damage));
     const int serial = ++nextSerial_;
-    if (nextHead_ == int(heads_.size())) shuffleHeads();
-    const int style = kind == Kind::Champion ? championStyle(f.record.seconds) : 0;
     const int head = boss ? Stages[stage].bossHead :
-        kind == Kind::Champion ? Champions[style].head : heads_[nextHead_++];
-    if (boss) bossSerial_ = serial;
+        kind == Kind::Champion ? Sects[id(sect)].champion.head : roster_.draw(sect, kind, f.random, post.captain == serial);
     f.world.resolve(position, type.size, {});
     f.spawn({.position = position, .serial = serial, .head = head, .kind = kind,
         .radius = type.size, .speed = pace, .power = power,
-        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .style = style}, hp);
+        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .sect = sect, .post = post}, hp);
+}
+
+void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall)
+{
+    const auto forward = direction((hall ? hall->center : fight_.player.position) - position);
+    const int captain = nextSerial_ + 1;
+    // Captains precede their escorts and stable compaction keeps a detachment
+    // together. Orders never retain a vector index or a recycled battle slot.
+    for (int i = 0; i < count; ++i)
+    {
+        const auto kind = !i ? ranks.leader : i <= 2 ? ranks.wings : ranks.line;
+        if (sect == Sect::Count)
+        {
+            // Unaligned fighters arrive across a loose front with no command links.
+            const auto lateral = (i - (count-1)*.5f) * 41;
+            const float depth = float(fight_.random.nextInt(ChessRngStream::EnemyLineup, 110));
+            spawn(kind, position + formationOffset(forward, {lateral, depth}), sect);
+            continue;
+        }
+        const auto slot = station(Sects[id(sect)].formation, i);
+        // A wide formation would put the wings inside a hall or across its walls.
+        // Muster in pairs outside the gate, then open out as the terrain allows.
+        const auto entry = hall && i ? Pointf{i%2 ? -20.f : 20.f, 42.f * ((i+1)/2)} : slot;
+        spawn(kind, position + formationOffset(forward, entry), sect, {captain, slot});
+    }
+}
+
+Sect Game::localFaction() const
+{
+    const auto& f = fight_;
+    if (trial_.remaining) return garrison(f.expedition.stage, trial_.source);
+    if (const auto* site = f.world.outpost(f.player.position, 495)) return site->sect;
+    return Sect::Count;
+}
+
+void Game::advanceBands(float progress)
+{
+    auto& f = fight_;
+    const auto tier = id(f.expedition.tier);
+    auto roll = [&](int n) { return f.random.nextInt(ChessRngStream::EnemyLineup, n); };
+    nextBand_ += ticks((5.4f - progress * 2.6f) / std::sqrt(Tiers[tier].density));
+    const int rows = 3 + int(progress * 3);
+    const int count = 7 + 2 * (int(2.5f * progress) + tier / 2);
+    const int flanks = !bossArrived() && (progress > .33f || trial_.remaining) ? 2 : 1;
+    const float entry = roll(3) ? roll(65536) * (Tau / 65536) :
+        float(f.player.heading.getAngle()) + (roll(128) - 64) * .01f;
+    const auto local = localFaction();
+    for (int side = 0; side < flanks; ++side)
+    {
+        const float bearing = entry + side * (Tau * .5f + .35f);
+        const auto sect = !side && local != Sect::Count ? local :
+            reinforcements(f.expedition, f.record.seconds, roll(100));
+        for (int row = 0; row < rows; ++row)
+        {
+            const float angle = bearing + ((row+1)%3 - 1) * count * .065f;
+            const float distance = 570.f + std::abs(std::cos(angle))*154.f + (row/3)*180;
+            const auto leader = sect == Sect::Count ? Kind::Echo : row ? Kind::Foot : Sects[id(sect)].drill().point;
+            squad(sect, spawnPoint(angle, distance), count, {leader});
+        }
+    }
+}
+
+void Game::ambush()
+{
+    auto& f = fight_;
+    const auto stage = f.expedition.stage;
+    ambushUntil_ = f.frame + ticks(6);
+    const int count = 14 + wave() * 4 + id(f.expedition.tier) * 5;
+    const float offset = f.random.nextInt(ChessRngStream::EnemyLineup, 65536) * (Tau / 65536);
+    const auto host = Territories[id(stage)].home;
+    if (notice() != Notice::Champion) notify(Notice::Ambush, host);
+    // Four approaches leave diagonal exits. The rear ranks enter later,
+    // maintaining the wave budget without dropping a solid ring on the player.
+    int remaining = 4 * count;
+    for (int i = 0; remaining; ++i)
+    {
+        const float angle = offset + Tau * (i%4) / 4 + (i/4%2 ? .28f : 0.f);
+        const auto sect = i < 4 ? host :
+            reinforcements(f.expedition, f.record.seconds, f.random.nextInt(ChessRngStream::EnemyLineup, 100));
+        const int size = std::min(remaining, 12);
+        const auto point = sect == Sect::Count ? Kind::Runner : Sects[id(sect)].drill().point;
+        squad(sect, spawnPoint(angle, 608.f + (i/4)*88), size, {point, Kind::Runner});
+        remaining -= size;
+    }
 }
 
 void Game::intercept()
@@ -426,59 +557,42 @@ void Game::battleEvents()
     const float progress = std::min(1.f, float(f.frame) / ticks(float(bossTime())));
     auto roll = [&](int n) { return f.random.nextInt(ChessRngStream::EnemyLineup, n); };
     auto angle = [&] { return roll(65536) * (Tau / 65536); };
+    const auto host = Territories[id(stage)].home;
     if (f.frame == ticks(float(bossTime())))
     {
-        spawn(Kind::Boss, spawnPoint(angle(), 430));
+        spawn(Kind::Boss, spawnPoint(angle(), 430), host);
         notify(Notice::Boss);
     }
     if (nextEncounter() < bossTime() && f.frame == ticks(float(nextChampion_)))
     {
-        spawn(Kind::Champion, spawnPoint(angle(), 416));
+        const auto sect = championSect(f.expedition, nextChampion_);
+        spawn(Kind::Champion, spawnPoint(angle(), 416), sect);
         nextChampion_ += ChampionInterval;
-        notify(Notice::Champion);
+        notify(Notice::Champion, sect);
     }
-    if (f.frame == nextElite_ && !bossSerial_)
+    if (f.frame == nextElite_ && !bossArrived())
     {
-        nextElite_ += ticks(34.f - 4 * tier);
-        spawn(Kind::Elite, spawnPoint(angle(), 680));
-        notify(Notice::Elite);
+        const int interval = eliteInterval(f.expedition.tier);
+        nextElite_ += ticks(float(interval));
+        const auto local = localFaction();
+        const auto order = arrivalOrder(f.expedition);
+        const int number = (f.record.seconds - FirstElite) / interval;
+        const auto sect = local != Sect::Count ? local : order[number % order.size()];
+        const auto& drill = Sects[id(sect)].drill();
+        squad(sect, spawnPoint(angle(), 680), 7 + 2 * (tier/2), {Kind::Elite, drill.escort});
+        notify(Notice::Elite, sect);
     }
-    if (tier >= id(Tier::Veteran) && f.frame == nextIntercept_ && !bossSerial_) intercept();
-    if (f.frame == nextBand_)
-    {
-        // Echoes arrive shoulder-to-shoulder in a wedge. The second flank closes behind the player.
-        // Vary the depth instead of stacking a whole group at one point.
-        const float density = Tiers[tier].density;
-        nextBand_ += ticks((5.4f - progress * 2.6f) / std::sqrt(density));
-        const int rows = 3 + int(progress * 3);
-        const int half = 3 + int(2.5f * progress) + tier / 2;
-        const int flanks = !bossSerial_ && (progress > .33f || trial_.remaining) ? 2 : 1;
-        const float entry = roll(3) ? angle() : float(f.player.heading.getAngle()) + (roll(128) - 64) * .01f;
-        for (int side = 0; side < flanks; ++side)
+    if (tier >= id(Tier::Veteran) && f.frame == nextIntercept_ && !bossArrived()) intercept();
+    if (f.frame % 8 == 0)
+        if (const auto* site = f.world.alert(f.player.position))
         {
-            const float bearing = entry + side * (Tau * .5f + .35f);
-            const float distance = 525.f + std::abs(std::cos(bearing)) * 182.f;
-            for (int row = 0; row < rows; ++row)
-                for (int col = -half; col <= half; ++col)
-                {
-                    const float theta = bearing + (col + .5f * (row % 2)) * .061f;
-                    spawn(Kind::Echo, spawnPoint(theta, distance + row * 32 + std::abs(col) * 15));
-                }
+            const auto* hall = site->room < 0 ? nullptr : &f.world.rooms()[site->room];
+            squad(site->sect, f.world.muster(*site, f.player.position), 5 + 2 * (tier/2),
+                {Sects[id(site->sect)].drill().point}, hall);
         }
-    }
-    if (f.frame % ticks(30) == 0 && !bossSerial_)
-    {
-        ambushUntil_ = f.frame + ticks(6);
-        if (notice() != Notice::Champion) notify(Notice::Ambush);
-        const int count = 14 + wave() * 4 + tier * 5;
-        const float offset = angle();
-        for (int i = 0; i < count; ++i)
-        {
-            spawn(stage == Stage::Summit ? Kind::Rider : Kind::Runner, spawnPoint(offset + Tau * i / count, 790));
-            for (int row = 0; row < 3; ++row)
-                spawn(Kind::Echo, spawnPoint(offset + Tau * (i + .5f * (row % 2)) / count, 584.f + 46 * row));
-        }
-    }
+    if (f.frame == nextBand_) advanceBands(progress);
+    if (f.frame % ticks(30) == 0 && !bossArrived()) ambush();
+    if (f.frame == ticks(float(crossover(stage)))) notify(Notice::Crossover);
     if (f.frame == nextHazard_)
     {
         nextHazard_ += ticks(stage == Stage::Sanctum ? 5.f : 10.f);
@@ -497,22 +611,17 @@ void Game::battleEvents()
         }
     }
     const float surge = f.frame < ambushUntil_ || trial_.remaining ? 1.8f : 1.f;
-    const float pressure = bossSerial_ ? .7f : 1.f;
+    const float pressure = bossArrived() ? .7f : 1.f;
     const float perSecond = (3.8f + 13 * progress + 10 * progress * progress) * Tiers[tier].density;
     spawnCredit_ += perSecond * pressure * surge / TickRate;
     while (spawnCredit_ >= 1)
     {
         --spawnCredit_;
-        const int pattern = roll(100);
-        Kind kind = Kind::Foot;
-        if (pattern < 12 + (stage == Stage::Snow ? 13 : 0)) kind = Kind::Runner;
-        else if (pattern >= 86 && f.frame > ticks(20)) kind = Kind::Guard;
-        else if (pattern >= 76 && (stage == Stage::Peach || stage == Stage::Palace || progress > .4f))
-            kind = Kind::Archer;
-        else if (pattern >= 67 && (stage == Stage::Summit || stage == Stage::Palace || progress > .55f))
-            kind = Kind::Rider;
-        else if (stage == Stage::Sanctum && pattern >= 60) kind = Kind::Guard;
-        spawn(kind, spawnPoint(angle(), 830.f + roll(160)));
+        const auto sect = reinforcements(f.expedition, f.record.seconds, roll(100));
+        const auto kind = recruit(sect, roll(100), progress);
+        const float bearing = angle();
+        const float distance = std::lerp(562.f, 830.f, std::min(1.f, f.frame / float(ticks(6))));
+        spawn(kind, spawnPoint(bearing, distance + roll(160)), sect);
     }
 }
 
@@ -553,7 +662,7 @@ void Game::signature(const Enemy& boss, Pointf aim)
             slant.rotate(side * .42f);
             for (int i = -4; i <= 4; ++i) f.hazard(origin + slant * (i * 82), 51, 53 + side * 9, power);
             for (int i = 0; i < 3 + phase; ++i)
-                spawn(Kind::Rider, spawnPoint(float(aim.getAngle()) + side * (1.2f + .16f * i), 480));
+                spawn(Kind::Rider, spawnPoint(float(aim.getAngle()) + side * (1.2f + .16f * i), 480), Territories[id(Stage::Summit)].home);
         }
         break;
     case Stage::Snow:
@@ -612,13 +721,50 @@ void Game::bossAttack(Enemy& boss, Pointf aim)
     boss.cooldown = (enraged ? 96 : 128) - id(f.expedition.tier) * 8;
 }
 
+void Game::eliteAttack(Enemy& e, Pointf aim)
+{
+    auto& f = fight_;
+    const auto center = f.player.position;
+    const auto across = perpendicular(aim);
+    ++e.pattern;
+    switch (e.faction().formation)
+    {
+    case Formation::Serpent:
+        for (int i = 0; i < 3; ++i)
+            f.hazard(center + f.player.heading * (96 * i), 65, 51 + 11 * i, e.power, BattleStatusKind::Poison);
+        break;
+    case Formation::Fan:
+        e.windUp(aim, 34);
+        break;
+    case Formation::Wedge:
+        for (int side : {-1, 1}) f.hazard(center + across * (side * 134), 61, 38, e.power);
+        e.windUp(aim, 46);
+        break;
+    case Formation::Pincer:
+        for (int side : {-1, 1})
+            for (int i : {-1, 1})
+                f.hazard(center + across * (side * 101) + aim * (i * 55), 74,
+                    side == (e.pattern % 2 ? 1 : -1) ? 45 : 68, e.power, BattleStatusKind::Bleed);
+        break;
+    case Formation::Wall:
+        for (int side : {-1, 1}) f.hazard(center + across * (side * 143), 74, 44, e.power);
+        f.hazard(center, 122, 76, e.power);
+        break;
+    case Formation::Cross:
+        e.windUp(aim, e.charges() ? 38 : 30);
+        break;
+    case Formation::Count: std::unreachable();
+    }
+    e.cooldown = 164 - 7 * id(f.expedition.tier);
+}
+
 void Game::championAttack(Enemy& e, Pointf aim)
 {
     auto& f = fight_;
     const bool furious = e.unit->vitals.hp * 2 < e.unit->vitals.maxHp;
     const float angle = e.pattern++ * .62f;
     const auto center = f.player.position;
-    if (e.style == 0)
+    if (e.faction().style == ChampionStyle::Sword)
     {
         // Parallel slashes leave the center free just long enough for a delayed lunge.
         for (int side : {-1,1})
@@ -626,7 +772,7 @@ void Game::championAttack(Enemy& e, Pointf aim)
                 f.hazard(center + perpendicular(aim)*(side*126) + aim*(i*94), 53, 46+i*6, e.power);
         e.windUp(aim, furious ? 32 : 43);
     }
-    else if (e.style == 1)
+    else if (e.faction().style == ChampionStyle::Needles)
     {
         // Rotate a missing pair of needles so the safe passage changes each volley.
         const int count = furious ? 16 : 12;
@@ -654,21 +800,29 @@ void Game::advanceCrowd()
     // A boss may summon riders. Combat reserves the entire bounded crowd, and reinforcements
     // enter the spatial index after their summoner has finished moving.
     const int present = int(enemies.size());
+    March march;
     for (int i = 0; i < present; ++i)
     {
         auto& e = enemies[i];
-        if (e.unit->vitals.hp <= 0) continue;
         e.previous = e.position;
         e.previousStride = e.stride;
         if (e.flash) --e.flash;
-        if (e.unit->controlled()) continue;
+        if (e.unit->vitals.hp <= 0 || e.unit->controlled())
+        {
+            // Preserve the group until fatalities resolves the captain's death.
+            if (e.captain()) march = {e.serial, e.position, direction(player - e.position), 1};
+            continue;
+        }
         if (e.cooldown) --e.cooldown;
         const auto offset = player - e.position;
         const float d2 = lengthSquared(offset);
         if (d2 > 1310 * 1310)
         {
             // Return stragglers beyond the visible area. Elites keep their damage and identity.
-            e.previous = e.position = spawnPoint(f.random.nextInt(ChessRngStream::EnemyLineup, 4096) * (Tau / 4096), 870);
+            e.position = spawnPoint(f.random.nextInt(ChessRngStream::EnemyLineup, 4096) * (Tau / 4096), 870);
+            f.world.resolve(e.position, e.radius, {});
+            e.previous = e.position;
+            e.post = {};
             e.charging = e.winding = 0;
             continue;
         }
@@ -683,9 +837,17 @@ void Game::advanceCrowd()
         else if (e.kind == Kind::Champion)
         {
             if (!e.cooldown && d2 < 585*585) championAttack(e, aim);
-            if (e.style && d2 < 210*210) speed *= .52f;
+            if (e.faction().style != ChampionStyle::Sword && d2 < 210*210) speed *= .52f;
         }
-        else if (e.kind == Kind::Archer || e.kind == Kind::Elite || e.kind == Kind::Keeper)
+        else if (e.kind == Kind::Elite)
+        {
+            const auto form = e.faction().formation;
+            const bool closing = form == Formation::Wedge || (form == Formation::Cross && e.pattern % 2);
+            const float reach = closing ? 300.f : 465.f;
+            if (!e.cooldown && d2 < reach * reach) eliteAttack(e, aim);
+            if (form == Formation::Fan && d2 < 280 * 280) speed *= .38f;
+        }
+        else if (e.kind == Kind::Archer || e.kind == Kind::Keeper)
         {
             if (d2 < 480 * 480 && !e.cooldown)
             {
@@ -700,7 +862,8 @@ void Game::advanceCrowd()
             e.cooldown = e.kind == Kind::Duelist ? 126 : 185;
         }
 
-        auto delta = f.world.pursuit(e.position, player) * (speed / TickRate);
+        const auto target = e.post.captain ? march.goal(e, player, aim, d2, f.frame, speed) : player;
+        auto delta = f.world.pursuit(e.position, target) * (speed / TickRate);
         if (e.winding)
         {
             delta = {};
@@ -750,9 +913,15 @@ void Game::fatalities()
     auto& enemies = f.crowd.enemies;
     explosions_.clear();
     int waves{};
-    for (const auto& e : enemies)
+    int fallenCaptain{};
+    for (auto& e : enemies)
     {
-        if (e.unit->vitals.hp > 0) continue;
+        if (e.unit->vitals.hp > 0)
+        {
+            if (fallenCaptain && fallenCaptain == e.post.captain) f.rout(e);
+            continue;
+        }
+        if (e.captain()) fallenCaptain = e.serial;
         ++f.record.kills;
         f.knockAway(e);
         if (e.kind != Kind::Echo || e.serial % 4 == 0)
@@ -855,11 +1024,12 @@ void Game::startTrial(Source source)
 {
     assert(!trial_.remaining && isChallenge(source));
     trial_ = {fight_.player.position, Trial::Duration, 0, source};
+    const auto sect = garrison(fight_.expedition.stage, source);
     if (fight_.expedition.stage == Stage::Sanctum) legendProgress_ = 0;
     if (source == Source::Sword)
     {
         trial_.remaining = ticks(22);
-        for (int i = 0; i < 3; ++i) spawn(Kind::Duelist, spawnPoint(i*Tau/3, 255));
+        for (int i = 0; i < 3; ++i) spawn(Kind::Duelist, spawnPoint(i*Tau/3, 255), sect);
     }
     else if (source == Source::Bell)
     {
@@ -868,7 +1038,8 @@ void Game::startTrial(Source source)
         for (int i = 0; i < 3; ++i)
             trial_.seals[i] = spawnPoint(angle + i*Tau/3, 212);
     }
-    for (int i = 0; i < 8; ++i) spawn(Kind::Runner, spawnPoint(i*Tau/8, 480));
+    for (int side : {-1, 1})
+        squad(sect, spawnPoint(side*Tau/4, 480), 4, {Kind::Runner, Kind::Runner, Kind::Runner});
 }
 
 void Game::updateTrial()
@@ -914,7 +1085,11 @@ void Game::updateTrial()
     else if (!trial_.remaining)
     {
         if (trial_.source == Source::Sword)
-            std::erase_if(fight_.crowd.enemies, [](const Enemy& e) { return e.kind == Kind::Duelist; });
+            std::erase_if(f.crowd.enemies, [&](const Enemy& e) {
+                if (e.kind != Kind::Duelist) return false;
+                f.battle.retire(*e.unit);
+                return true;
+            });
         notify(Notice::TrialLost);
     }
 }
