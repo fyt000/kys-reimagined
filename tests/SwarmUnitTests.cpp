@@ -35,7 +35,7 @@ void takeFirstAndMove(Game& game, Input input)
 }
 }
 
-TEST_CASE("SWARM startup only accepts a complete private stage in this checkout or an explicit path", "[swarm][path]")
+TEST_CASE("SWARM startup validates packaged, development and explicit data roots", "[swarm][path]")
 {
     namespace fs = std::filesystem;
     const auto checkout = fs::absolute("tmp") /
@@ -66,6 +66,14 @@ TEST_CASE("SWARM startup only accepts a complete private stage in this checkout 
     CHECK(resolveDataRoot(cmake / "") == fs::canonical(stage));
     CHECK_FALSE(resolveDataRoot(cmake, chess));
     CHECK_FALSE(resolveDataRoot(cmake, checkout / "missing"));
+
+    const auto package = checkout / "package";
+    fs::create_directories(package / "game");
+    CHECK_FALSE(resolveDataRoot(package));
+    fs::copy(stage, package / "game", fs::copy_options::recursive);
+    CHECK(resolveDataRoot(package / "") == fs::canonical(package / "game"));
+    CHECK(resolveDataRoot(package, stage) == fs::canonical(stage));
+    CHECK_FALSE(resolveDataRoot(package, chess));
 
     const auto nested = checkout / "nested";
     touch(nested / ".git");

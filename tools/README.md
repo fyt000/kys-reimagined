@@ -42,7 +42,19 @@ After the same private bootstrap, build the site independently with Emscripten. 
 .\.venv\Scripts\python.exe -m http.server 8717 --bind 127.0.0.1 --directory build/swarm/web
 ```
 
-Use `http://127.0.0.1:8717/swarm.html` in an isolated headless browser for automated input and captures. Verify that entering a run, picking a card, retreating and reloading preserve the settlement. The site uses its own IndexedDB mount and excludes desktop saves. The default chess app and Studio keep their usual targets. Normal web builds, release packages and deployment never use this private site.
+Use `http://127.0.0.1:8717/swarm.html` in an isolated headless browser for automated input and captures. Verify that entering a run, picking a card, retreating and reloading preserve the settlement. The site uses its own IndexedDB mount and excludes desktop saves.
+
+### SWARM release packages
+
+Build either platform independently from the checkout root with PowerShell 7. Both commands refresh the SWARM bootstrap and leave chess packages untouched. A version can contain letters, digits, periods, underscores and hyphens, starting with a letter or digit. Omit it for a timestamp. Existing output is never replaced.
+
+```powershell
+$version = Get-Date -Format 'yyyyMMdd-HHmmss'
+.\.github\build-command.ps1 -PackageSwarm -Version $version
+.\wasm\swarm.ps1 -Release -Version $version
+```
+
+Each creates an unpacked directory and matching ZIP in `output/swarm/`. Extract `kys-swarm-<version>-win-x64.zip` to a writable folder and open `kys_swarm.exe`. Keep its `game/` directory and DLLs beside it. The web command uses `build/swarm/web-release/` for optimized compilation. Serve the contents of `kys-swarm-<version>-web/` at the site root. See the [SWARM skill](../.agents/skills/kys-swarm/SKILL.md#separate-swarm-releases) for verification and explicit Cloudflare publication.
 
 ## Cached Windows builds
 

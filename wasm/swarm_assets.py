@@ -1,4 +1,4 @@
-"""Build the private online-only SWARM shell and its isolated game tree."""
+"""Stage SWARM player assets for Windows or the online-only web shell."""
 import argparse
 import json
 from pathlib import Path
@@ -54,17 +54,40 @@ def build_shell(output: Path) -> None:
         target.write_bytes(data)
 
 
-def stage_assets(source: Path, output: Path) -> None:
-    from wasm.music_banks import generate
-
+def player_files(source: Path):
     # The bootstrap inventory deliberately excludes desktop saves and settings.
     stamp = json.loads((source / '.bootstrap-stamp.json').read_text(encoding='utf-8-sig'))
     if stamp.get('profile') != 'swarm':
-        raise ValueError('Run bootstrap.ps1 -Profile swarm before building the private site')
+        raise ValueError('Run bootstrap.ps1 -Profile swarm before packaging SWARM')
     files = set(stamp['files'])
     for name in REQUIRED:
         if name not in files or not (source / name).is_file():
             raise ValueError(f'Missing SWARM asset: {name}')
+    for name in sorted(files):
+        relative = Path(name)
+        if relative.anchor or '..' in relative.parts:
+            raise ValueError(f'Invalid SWARM inventory entry: {name}')
+        if relative.parts[0] == 'music':
+            if name not in ('music/16.mid', 'music/mid.sf2'):
+                continue
+        elif relative.parts[0] not in {'config', 'cc', 'resource', 'sound', 'font'}:
+            continue
+        if name != 'config/changelog.md':
+            yield relative
+
+
+def stage_windows(source: Path, output: Path) -> None:
+    game = output / 'game'
+    game.mkdir()
+    for relative in player_files(source):
+        target = game / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / relative, target)
+
+
+def stage_assets(source: Path, output: Path) -> None:
+    from wasm.music_banks import generate
+
     destination = output / 'kys/game'
     if destination.resolve() != output.resolve() / 'kys/game' or destination.resolve() == source.resolve():
         raise ValueError('SWARM web assets require a separate directory')
@@ -73,21 +96,14 @@ def stage_assets(source: Path, output: Path) -> None:
     with TemporaryDirectory(dir=temp) as scratch:
         stage = Path(scratch) / 'game'
         unpacked = Path(scratch) / 'unpacked'
-        for name in sorted(files):
-            relative = Path(name)
-            if relative.anchor or '..' in relative.parts:
-                raise ValueError(f'Invalid SWARM inventory entry: {name}')
-            if relative.parts[0] not in {'config', 'cc', 'resource', 'sound', 'font', 'music'}:
-                continue
+        for relative in player_files(source):
             target = stage / relative
             if relative.parts[0] == 'font':
                 # The chess release subset omits characters used only by SWARM.
                 target = stage / 'font/wasm' / relative.name
             elif relative.parts[0] == 'music':
-                if name not in ('music/16.mid', 'music/mid.sf2'):
-                    continue
                 target = unpacked / relative
-            elif name.startswith(('resource/cloud/', 'resource/item/')):
+            elif relative.as_posix().startswith(('resource/cloud/', 'resource/item/')):
                 target = unpacked / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / relative, target)
@@ -115,12 +131,14 @@ def stage_assets(source: Path, output: Path) -> None:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('task', choices=('shell', 'assets'))
+    parser.add_argument('task', choices=('shell', 'assets', 'windows'))
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
-    if args.output.resolve() != (PROJECT / 'build/swarm').resolve() / 'web':
-        parser.error('SWARM build output must be build/swarm/web')
-    if args.task == 'shell':
+    if args.task == 'windows':
+        stage_windows(PROJECT / 'build/swarm/game', args.output)
+    elif args.output.resolve() not in {(PROJECT / 'build/swarm').resolve() / name for name in ('web', 'web-release')}:
+        parser.error('Expected the SWARM development or release web directory')
+    elif args.task == 'shell':
         build_shell(args.output)
     else:
         stage_assets(PROJECT / 'build/swarm/game', args.output)

@@ -13,6 +13,8 @@ std::optional<fs::path> resolveDataRoot(const fs::path& executableDirectory, con
 {
     std::error_code error;
     auto root = requested;
+    if (root.empty() && fs::is_directory(executableDirectory / "game", error))
+        root = executableDirectory / "game";
     if (root.empty())
     {
         // MSBuild and CMake place the executable at different depths under build/.
@@ -44,7 +46,7 @@ bool initializePaths(const char* requested)
 #endif
     if (!root)
     {
-        constexpr auto message = "找不到完整的群俠劫專用資料。\n請在專案根目錄執行 .\\bootstrap.ps1 -Profile swarm";
+        constexpr auto message = "找不到完整的群俠劫資料。\n請解壓縮整個遊戲包，確認執行檔旁有 game 資料夾。";
         SDL_Log("%s", message);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "群俠劫 SWARM", message, nullptr);
         return false;

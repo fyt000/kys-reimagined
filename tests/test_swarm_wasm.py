@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from wasm.swarm_assets import PROJECT, REQUIRED, build_shell, stage_assets
+from wasm.swarm_assets import PROJECT, REQUIRED, build_shell, stage_assets, stage_windows
 
 
 class SwarmWasmTests(unittest.TestCase):
@@ -76,6 +76,44 @@ Invoke-WasmConfigureBuild @build -Development
         self.assertEqual({path.name for path in source.iterdir()}, {'mid.sf2', '16.mid'})
         output.mkdir(parents=True)
         (output / '16.bin').write_bytes(b'bank')
+
+    def test_windows_package_uses_native_assets_without_desktop_state(self):
+        self.write_inventory(extra=['config/changelog.md'])
+        package = self.root / 'windows'
+        package.mkdir()
+        stage_windows(self.source, package)
+        game = package / 'game'
+        files = {path.relative_to(game).as_posix() for path in game.rglob('*') if path.is_file()}
+        self.assertEqual(files, {*REQUIRED, 'resource/cloud/0.webp', 'resource/item/3.webp',
+                                 'resource/fight/fight001.zip'})
+        self.assertEqual((self.source / 'save/swarm.json').read_bytes(), b'save/swarm.json')
+        with self.assertRaises(FileExistsError):
+            stage_windows(self.source, package)
+
+    def test_hosted_package_has_only_runtime_files_and_rejects_reuse(self):
+        self.game.mkdir(parents=True)
+        (self.game / 'asset').write_bytes(b'game')
+        runtime = {'swarm.js', 'swarm.wasm.gz', 'kys_manifest.js', 'music-worker.js', 'sprite-worker.js',
+                   'music-loader.js', 'sprite-loader.js', 'wasm-loader.js', 'saves.js', 'favicon.png',
+                   'apple-touch-icon.png'}
+        for name in runtime | {'swarm.html', 'swarm.wasm', 'CMakeCache.txt', 'offline.js', 'kyschess.js'}:
+            (self.output / name).write_bytes(name.encode())
+        script = self.root / 'hosted.ps1'
+        script.write_text(r'''
+param([string]$Repository, [string]$Stage)
+. (Join-Path $Repository 'wasm/WasmCommon.ps1')
+. (Join-Path $Repository 'wasm/SwarmAssets.ps1')
+function Write-ReleaseNotices($DestinationDir) { Set-Content "$DestinationDir/LICENSES.txt" 'test' }
+New-SwarmWasmPackage -ProjectDir $Stage -BuildDir "$Stage/web" -DepsDir $Stage -Version fixture
+''', encoding='utf-8')
+        command = ['pwsh', '-NoProfile', '-File', script, PROJECT, self.root]
+        subprocess.run(command, check=True)
+        path = self.root / 'output/swarm/kys-swarm-fixture-web.zip'
+        with zipfile.ZipFile(path) as archive:
+            self.assertEqual(set(archive.namelist()), runtime | {'index.html', 'kys/game/asset', 'LICENSES.txt',
+                                                               '_headers'})
+            self.assertEqual(archive.read('index.html'), b'swarm.html')
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
     def test_manifest_only_serves_inventory_assets_and_generated_packs(self):
         self.write_inventory()

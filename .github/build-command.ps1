@@ -9,6 +9,7 @@ Usage:
   pass -Timing for elapsed time and the MSBuild performance summary
   pass -BinaryLog to write build/native.binlog (may include environment variables)
   pass -CMakeDebugGame to run the VS Code F5 build
+  pass -PackageSwarm to stage and package the independent Windows x64 Release
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'Solution')]
@@ -32,7 +33,12 @@ param(
     [Parameter(ParameterSetName = 'Solution')]
     [switch]$BinaryLog,
     [Parameter(ParameterSetName = 'CMake', Mandatory)]
-    [switch]$CMakeDebugGame
+    [switch]$CMakeDebugGame,
+    [Parameter(ParameterSetName = 'Swarm', Mandatory)]
+    [switch]$PackageSwarm,
+    [Parameter(ParameterSetName = 'Swarm')]
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]*$')]
+    [string]$Version = (Get-Date -Format 'yyyyMMdd-HHmmss')
 )
 
 # VS Code can pass both PATH and Path. MSBuild's CL task rejects duplicate
@@ -42,6 +48,11 @@ Remove-Item Env:Path
 $env:Path = $searchPath
 
 . (Join-Path $PSScriptRoot '..\tools\NativeBuildLock.ps1')
+if ($PackageSwarm) {
+    $ErrorActionPreference = 'Stop'
+    $Configuration = 'Swarm'
+    & (Join-Path $PSScriptRoot '../bootstrap.ps1') -Profile swarm
+}
 if ($CMakeDebugGame) {
     $ErrorActionPreference = 'Stop'
     $gate = Enter-NativeBuildLock
@@ -125,6 +136,9 @@ try {
     & $msbuildPath @msbuildArgs
     $exitCode = $LASTEXITCODE
     if ($Timing) { Write-Host ('MSBuild elapsed: {0:F2} s' -f $timer.Elapsed.TotalSeconds) }
+    if ($PackageSwarm -and !$exitCode) {
+        & (Join-Path $PSScriptRoot '../tools/PackageSwarmWindows.ps1') -MSBuild $msbuildPath -Version $Version
+    }
 } finally {
     $gate.Dispose()
 }
