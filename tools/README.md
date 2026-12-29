@@ -18,7 +18,9 @@ GUI viewers require Tk.
 
 ## SWARM desktop playtest
 
-Run `.\bootstrap.ps1 -Profile swarm` and `.\.github\build-command.ps1 -Configuration Swarm` in PowerShell 7. Open `build/swarm/Release/kys_swarm.exe` to go directly to the [SWARM hub](../docs/SWARM.md#開啟群俠劫). Refresh the private stage after changing assets or configuration. CMake desktop builds can request the explicit `kys_swarm` target and pass `build/swarm/game` as the data directory when launching from the repository root.
+Run `.\bootstrap.ps1 -Profile swarm` and `.\.github\build-command.ps1 -Configuration Swarm` in PowerShell 7. Open `build/swarm/Release/kys_swarm.exe` to go directly to the [SWARM hub](../docs/SWARM.md#開啟群俠劫). Refresh the private stage after changing assets or configuration.
+
+For CMake desktop builds, request the explicit `kys_swarm` target. Both builds find `build/swarm/game` in the checkout. For an external build or a custom stage, pass the private data directory as the first argument. If any SWARM-only file is missing, the app stops before opening settings or saves.
 
 The default chess app and Studio link only the shared game libraries. The tests also link the SWARM library. The private profile keeps its files and progress under `build/swarm/game`. Packaging accepts chess stages only.
 

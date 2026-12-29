@@ -5,8 +5,10 @@
 #include <yaml-cpp/yaml.h>
 #include "SwarmPerformance.h"
 #include "SwarmSight.h"
+#include "SwarmStartup.h"
 #include "SwarmWarnings.h"
 
+#include <boost/scope/scope_exit.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -31,6 +33,46 @@ void takeFirstAndMove(Game& game, Input input)
     while (game.offer()) game.choose(0);
     game.tick(input);
 }
+}
+
+TEST_CASE("SWARM startup only accepts a complete private stage in this checkout or an explicit path", "[swarm][path]")
+{
+    namespace fs = std::filesystem;
+    const auto checkout = fs::absolute("tmp") /
+        std::format("swarm-startup-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    REQUIRE(fs::create_directories(checkout));
+    boost::scope::scope_exit cleanup([&] { fs::remove_all(checkout); });
+    const auto touch = [](const fs::path& file) {
+        fs::create_directories(file.parent_path());
+        REQUIRE(std::ofstream(file).good());
+    };
+    const auto msbuild = checkout / "build/swarm/Release";
+    const auto cmake = checkout / "build/preset/src/Debug";
+    const auto chess = checkout / "build/content/game";
+    const auto stage = checkout / "build/swarm/game";
+    touch(checkout / ".git");
+    fs::create_directories(msbuild);
+    fs::create_directories(cmake);
+    touch(chess / "config/chess_items.yaml");
+    CHECK_FALSE(resolveDataRoot(msbuild));
+    CHECK_FALSE(resolveDataRoot(cmake));
+
+    for (const auto* file : {"config/swarm_effects.yaml", "resource/fight/swarm.zip",
+             "resource/swarm/0.webp", "resource/swarm/effects.zip"})
+        touch(stage / file);
+    CHECK_FALSE(resolveDataRoot(msbuild));
+    touch(stage / "resource/swarm/kit-world.zip");
+    CHECK(resolveDataRoot(msbuild) == fs::canonical(stage));
+    CHECK(resolveDataRoot(cmake / "") == fs::canonical(stage));
+    CHECK_FALSE(resolveDataRoot(cmake, chess));
+    CHECK_FALSE(resolveDataRoot(cmake, checkout / "missing"));
+
+    const auto nested = checkout / "nested";
+    touch(nested / ".git");
+    fs::create_directories(nested / "bin");
+    CHECK_FALSE(resolveDataRoot(nested / "bin"));
+    CHECK(resolveDataRoot(nested / "bin", stage) == fs::canonical(stage));
+    CHECK_FALSE(fs::exists(chess / "save"));
 }
 
 TEST_CASE("Threats share their perimeter but retain different timings and afflictions", "[swarm][vfx]")

@@ -7,6 +7,7 @@
 
 #ifdef KYS_SWARM_APP
 #include "SwarmScene.h"
+#include "SwarmStartup.h"
 #else
 #include "TitleScene.h"
 #endif
@@ -24,7 +25,9 @@
 #ifdef _WIN32
 #include <Windows.h>
 #endif
+#endif
 
+#if !defined(SDL_PLATFORM_IOS) && !defined(KYS_SWARM_APP)
 namespace
 {
 
@@ -66,6 +69,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
         SDL_Log("Cannot initialize game paths: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
+#elif defined(KYS_SWARM_APP)
+    if (!KysChess::Swarm::initializePaths(argc > 1 ? argv[1] : nullptr))
+        return SDL_APP_FAILURE;
 #else
     const auto editorFlag = [&](int i) { return i < argc && std::string_view(argv[i]) == "--fighter-editor"; };
     const bool hasPath = argc >= 2 && !editorFlag(1);
