@@ -164,6 +164,13 @@ bool loadStaticMagics(
             ChessMagicDefinition definition;
             definition.ID = entry["武功ID"].as<int>();
             definition.Name = entry["名稱"].as<std::string>();
+            definition.IconID = entry["圖示ID"].as<int>();
+            if (definition.IconID < 0 && !definition.Name.empty())
+            {
+                emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                    std::format("武功 {} 缺少圖示", definition.ID));
+                return false;
+            }
             definition.MagicType = entry["武功類型"].as<int>();
             definition.HurtType = entry["傷害類型"].as<int>();
             definition.TravelUnits = entry["行程單位"].as<int>();
@@ -795,6 +802,16 @@ ChessContentPreparation::ChessContentPreparation(ChessContentLoadOptions options
 std::optional<ChessGameContent> ChessContentPreparation::finish()
 {
     ChessGameContent content(std::move(data_), loadGameVersion(options_.dataRoot));
+    for (const auto& effect : content.magicEffects())
+    {
+        const auto* magic = content.magic(effect.magicId);
+        if (!magic || magic->Name.empty())
+        {
+            emitChessDiagnostic(options_.diagnostics, ChessDiagnosticSeverity::Error, "武功效果",
+                std::format("效果引用未知武功 ID {}", effect.magicId));
+            return std::nullopt;
+        }
+    }
     if (content.balance().allowsTalent(ChessTalentId::Protagonist))
     {
         const auto& rules = content.balance().protagonist();

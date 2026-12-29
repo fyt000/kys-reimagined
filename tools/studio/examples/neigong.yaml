@@ -1,0 +1,14 @@
+# Use demo/neigong.json. Inspect a time link and the lineup before paying.
+scene: reward
+frames: 43
+simplified: false
+events:
+  - [2, click, 1094, 234]
+  - [7, click, 1010, 452]
+  - [12, key, Escape]
+  - [17, click, 1164, 678]
+  - [22, key, Escape]
+  # Return to the paid choice (25), confirm it (35) and dismiss the notice (40).
+  - [27, move, 1094, 234]
+  - [32, click, 1094, 556]
+  - [37, key, Return]

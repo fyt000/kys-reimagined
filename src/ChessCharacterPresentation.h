@@ -158,7 +158,9 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         if (ability.magicType >= 0 && ability.magicType < static_cast<int>(result.activeMagicTypes.size()))
             result.activeMagicTypes[ability.magicType] = true;
         ChessCharacterEntry entry{ .id = ability.magicId, .title = ability.name,
-            .value = std::to_string(ability.powerByStar.front().power), .ultimate = ability.ultimate,
+            .value = std::to_string(ability.powerByStar.front().power),
+            .imageGroup = "chess-magic-icons", .imageId = ability.iconId,
+            .ultimate = ability.ultimate,
             .magicType = ability.magicType,
             .attackForm = ability.form,
             .attackReachUnits = ability.attackReachUnits,

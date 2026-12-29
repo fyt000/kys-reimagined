@@ -56,7 +56,7 @@ bool loadChessNeigong(
         }
     }
 
-    // Manual items map to neigong by martial-art ID.
+    // Keep the inventory link when a physical manual exists.
     std::map<int, int> magicToItem;
     for (const auto& [id, item] : items)
         if (item.itemType == 2 && item.magicId > 0)
@@ -76,21 +76,24 @@ bool loadChessNeigong(
     std::uint64_t nextRuleId = 1;
     for (auto& [magicId, tier] : magicTier)
     {
-        auto itItem = magicToItem.find(magicId);
-        if (itItem == magicToItem.end()) continue;
-
         const auto magic = magics.find(magicId);
+        if (magic == magics.end() || magic->second.Name.empty())
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "內功配置",
+                std::format("內功引用未知武功 ID {}", magicId));
+            return false;
+        }
         NeigongDef def;
         def.magicId = magicId;
-        def.itemId = itItem->second;
+        if (const auto manual = magicToItem.find(magicId); manual != magicToItem.end())
+            def.itemId = manual->second;
+        def.iconId = magic->second.IconID;
         def.tier = tier;
         const auto configuredNames = ng["名稱"];
         const auto configuredName = configuredNames
             ? configuredNames[std::to_string(magicId)]
             : YAML::Node{};
-        def.name = configuredName
-            ? configuredName.as<std::string>()
-            : magic != magics.end() ? magic->second.Name : std::format("內功{}", magicId);
+        def.name = configuredName ? configuredName.as<std::string>() : magic->second.Name;
 
         auto effNode = ng["效果"][std::to_string(magicId)];
         if (!parseGameplayEffects(effNode, def.effects, def.rules, nextRuleId,

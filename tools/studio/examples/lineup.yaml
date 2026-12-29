@@ -3,7 +3,7 @@ scene: reward
 frames: 66
 simplified: false
 events:
-  - [2, click, 748, 335]
+  - [2, click, 748, 476]
   - [7, click, 98, 678]
   # The footer opens character details (15) without buying. Return to the same offer (25).
   - [12, click, 1164, 603]

@@ -83,6 +83,7 @@ struct ChessAbilityMetadata
     double attackSpeed{};
     int attackSpeedEffectiveSpeed{};
     int attackSpeedBonusPct{};
+    int iconId{};
 };
 
 struct ChessAbilityLoadout

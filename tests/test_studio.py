@@ -73,6 +73,7 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(jobs["talents"].save)
         self.assertEqual(jobs["keyboard"].save, Path("fixtures/backbone.json"))
         self.assertEqual(jobs["shop"].save, Path("fixtures/local.json"))
+        self.assertEqual(jobs["neigong"].save, Path("fixtures/neigong.json"))
 
     def test_invalid_takes_fail_before_opening_a_game(self):
         for name, extra in (("talents", ["--save", "unused"]), ("shop", [])):

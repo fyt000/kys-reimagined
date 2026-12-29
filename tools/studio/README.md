@@ -31,7 +31,7 @@ python -m tools studio capture tools/studio/examples/offline.yaml --save $local 
 python -m tools studio capture tools/studio/examples/paper.yaml --save $local --opponent $opponent --output "$shots/paper.mkv"
 ```
 
-`demo` plays two seeded hard-mode starts through the JSONL CLI, buys two pieces per team and exports checkpoints. It also exports the three opening choices before any decision in `backbone.json`, `alliance.json` and `gambler.json`. For `lineup.json` it plays three Easy campaign fights and stops at equipment selection with a deployed team. Substitute a private save or a checkpoint from a later decision to record a themed hub, challenge or final encounter. To reconstruct an earlier decision from a compatible replay, use the CLI's sequence number and choose a fresh output path.
+`demo` plays two seeded hard-mode starts through the JSONL CLI, buys two pieces per team and exports checkpoints. It also exports the three opening choices before any decision in `backbone.json`, `alliance.json` and `gambler.json`. For `lineup.json` it plays three Easy campaign fights and stops at equipment selection with a deployed team. It continues from there to the first boss reward for `neigong.json`. Substitute a private save or a checkpoint from a later decision to record a themed hub, challenge or final encounter. To reconstruct an earlier decision from a compatible replay, use the CLI's sequence number and choose a fresh output path.
 
 ```powershell
 .\x64\Debug\kys_chess_cli.exe replay-prefix $local --sequence 1 --output output/studio/demo/first-purchase.json --data-root work/game-dev --config-root config
@@ -75,7 +75,7 @@ For individual scripts, omit `--save` for `title`. Use the demo local checkpoint
 | --- | ---: | ---: | --- |
 | [Talents](examples/talents.yaml) | 96 | 20 | Choose Hard, browse all five talents by mouse and keyboard, then return through difficulty to the title. |
 | [Settings](examples/ui.yaml) | 126 | 26 | Reset restores only blur and transparency. Edit again and select Original. Cancel restores all seven preferences. Nested dialogs return to the expanded inspector. |
-| [Catalogue](examples/catalogue.yaml) | 131 | 27 | Tab selections survive navigation. Favorites agree with member details and stay open when emptied. |
+| [Catalogue](examples/catalogue.yaml) | 156 | 32 | Favorites agree with member details and stay open when emptied. All 內功 effects are visible together. Visit a timing link and return from 效果 with the tier filter and selection intact. |
 | [Inspector](examples/inspector.yaml) | 93 | 19 | Ability links, equipment tabs, health and synergy members return to the correct panel. |
 | [Campaign](examples/progression.yaml) | 51 | 11 | Stage and legend previews update. Back restores the previous preparation page. |
 | [Expedition](examples/expedition.yaml) | 51 | 11 | Open enemy details without preparing a fight. Both Back controls restore the selected challenge and its first-win rewards. |
@@ -85,12 +85,13 @@ For individual scripts, omit `--save` for `title`. Use the demo local checkpoint
 | [Convert a piece](examples/conversion.yaml) | 26 | 6 | Use the same Backbone save. The talent names the filtered piece and shows its tier change. |
 | [Defer a synergy](examples/alliance.yaml) | 46 | 10 | Inspect a synergy and defer it. Reopen the same selection from preparation and confirm it. |
 | [Opening bans](examples/gambler.yaml) | 36 | 8 | Banned roles stay selected and disabled. Cancel and confirm skipping the remaining choices. |
-| [Reward lineup](examples/lineup.yaml) | 66 | 14 | Inspect an ally under a paid offer. The footer opens details. Return to the same price, inspect the lineup, then claim only the free sword. |
+| [Reward lineup](examples/lineup.yaml) | 66 | 14 | Inspect an ally under a paid offer. The footer opens details. Return to the same price, inspect the lineup, then claim the free 金刀. |
+| [Internal skill](examples/neigong.yaml) | 43 | 9 | Compare four paintings and their effects. Open the timing glossary and the lineup, return and buy 純陽無極功 for 4 gold. |
 | [Formation](examples/formation.yaml) | 71 | 15 | A list swap and a map swap restore the original order. A drag across HUD buttons activates neither. |
 | [Character](examples/character.yaml) | 91 | 19 | Inspect stats, abilities, equipment and synergies. Return from a nested list and reopen a second ally with keyboard focus restored. |
 | [Battle log](examples/log.yaml) | 66 | 14 | Both unit filters, reset, follow, pause, reopen and resume work in a live battle. |
 
-Reward reports include the accepted reward IDs in journal order. The lineup example ends with only `equipment:38` and all 20 gold. The formation take waits for the battle assets before frame zero so loading speed does not change the recording. Its report includes the ordered swaps while a battle is prepared. The [shop drag](examples/shop.yaml) and [hub view](examples/hub.yaml) also work as reference takes.
+Reward reports include the accepted reward IDs in journal order. The lineup example ends with only `equipment:47` and all 20 gold. The internal skill example ends with `equipment:47` and `neigong:99`. The formation take waits for the battle assets before frame zero so loading speed does not change the recording. Its report includes the ordered swaps while a battle is prepared. The [shop drag](examples/shop.yaml) and [hub view](examples/hub.yaml) also work as reference takes.
 
 ```powershell
 python -m tools studio capture tools/studio/examples/ui.yaml --save $local --output "$shots/ui-before.mkv"

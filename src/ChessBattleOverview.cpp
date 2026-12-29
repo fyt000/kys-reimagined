@@ -362,7 +362,21 @@ private:
             controlSurface(area, button->interaction());
             asset("chess-preparation", iconId(Icon::Book), { area.x + 8, area.y + 6, 22, 22 }, false, gold);
             label("內功", Type::metadata, area.x + 36, area.y + 9, gold, 36);
-            label(teams_[side].skillNames, Type::metadata, area.x + 80, area.y + 9, ink, area.w - 112);
+            const auto& team = teams_[side];
+            const auto strip = Layout::neigongStrip(area);
+            if (displayTextAdvance(team.skillNames, Type::metadata) <= strip.w)
+                label(team.skillNames, Type::metadata, strip.x, area.y + 9, ink, strip.w);
+            else
+            {
+                const int count = int(team.skills.size());
+                const int shown = Layout::neigongIcons(strip.w, count);
+                for (int i = 0; i < shown; ++i)
+                    asset("chess-magic-icons", team.skills[i]->iconId,
+                        {strip.x + i * Layout::skillStep, strip.y + 3, 28, 28});
+                if (shown < count)
+                    label(std::format("+{}", count - shown), Type::metadata, strip.x + shown * Layout::skillStep,
+                        area.y + 9, gold, strip.w - shown * Layout::skillStep);
+            }
             asset("chess-preparation", iconId(Icon::Right), { area.x + area.w - 24, area.y + 9, 16, 16 }, false, muted);
         }
         const std::array headers{ "棋子", "星", "生命", "攻擊", "防禦", "輕功", "裝備" };
@@ -453,7 +467,8 @@ private:
 
     UiTask<> showNeigong(UiFlow ui, int side)
     {
-        ChessSelection list{.title = side == 0 ? "我方內功" : "敵方內功", .browseOnly = true};
+        ChessSelection list{.title = side == 0 ? "我方內功" : "敵方內功",
+            .layout = ChessSelectionLayout::Neigong, .browseOnly = true};
         for (const auto* skill : teams_[side].skills) list.cards.push_back(chessNeigongCard(*skill, true));
         co_await runChessSelection(ui, std::move(list));
     }
@@ -476,7 +491,7 @@ BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session, 
     }
     for (const auto& learned : session.state().preparedBattle->obtainedNeigongIdsByTeam)
         for (const auto& skill : session.content().neigong())
-            if (learned.contains(skill.magicId)) prefetch_->texture("item", skill.itemId);
+            if (learned.contains(skill.magicId)) prefetch_->texture("chess-magic-icons", skill.iconId);
     for (const auto& path : fighters_) prefetch_->texture(path);
 }
 
@@ -531,7 +546,7 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     {
         const auto& learned = session.state().preparedBattle->obtainedNeigongIdsByTeam[side];
         for (const auto& skill : session.content().neigong())
-            if (learned.contains(skill.magicId)) portraits.emplace("item", skill.itemId);
+            if (learned.contains(skill.magicId)) portraits.emplace("chess-magic-icons", skill.iconId);
         for (const auto& combo : (side == 0 ? analysis.allySynergies : analysis.enemySynergies))
             portraits.emplace("chess-synergies", comboDefinition(session.content(), combo.comboId).iconId);
     }

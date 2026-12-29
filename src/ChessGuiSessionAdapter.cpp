@@ -93,22 +93,11 @@ ChessSelectionImage effectCatalogImage(const ChessGameContent& content, const Ch
     switch (entry.source)
     {
     case ChessEffectCatalogSource::Magic:
-        for (const auto& [id, item] : content.items())
-            if (item.magicId == entry.sourceId) return {"item", id};
-        switch (entry.sourceId)
-        {
-        case 126: // 五郎棍法
-        case 127: // 青囊奇術
-        case 133: // 一氣化三清
-        case 134: // 浣花流水劍
-        case 137: // 赤練神掌
-            return {"chess-magic-icons", entry.sourceId};
-        }
-        return chessSelectionIcon(ChessUiStyle::Icon::Spark);
+    case ChessEffectCatalogSource::Neigong:
+        return {"chess-magic-icons", content.magic(entry.sourceId)->IconID};
     case ChessEffectCatalogSource::Equipment:
     case ChessEffectCatalogSource::EquipmentSynergy:
         return {"item", entry.sourceId};
-    case ChessEffectCatalogSource::Neigong: return {"item", neigongDefinition(content, entry.sourceId).itemId};
     case ChessEffectCatalogSource::ComboThreshold: return {"chess-synergies", comboDefinition(content, entry.sourceId).iconId};
     }
     std::unreachable();
@@ -558,6 +547,7 @@ UiTask<> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
         case Pool:
         case Favorites: data = catalogueRoles(session_, tab == Favorites); break;
         case Neigong:
+            data.layout = ChessSelectionLayout::Neigong;
             data.browseOnly = true;
             for (const auto& skill : content.neigong())
                 data.cards.push_back(chessNeigongCard(skill, state.obtainedNeigongIds.contains(skill.magicId)));

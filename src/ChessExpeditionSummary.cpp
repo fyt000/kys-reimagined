@@ -48,7 +48,7 @@ private:
     static constexpr UiRect sheet{236, 16, 1028, 688};
     static constexpr UiRect roster{260, 92, 980, 300};
     static constexpr UiRect synergies{260, 432, 980, 96};
-    static constexpr UiRect manuals{260, 568, 980, 120};
+    static constexpr UiRect skills{260, 568, 980, 120};
 
     void heading(const std::string& title, int count, int y, int right) const
     {
@@ -104,18 +104,22 @@ private:
         }
     }
 
-    void drawManuals() const
+    void drawNeigong() const
     {
         const int count = static_cast<int>(neigong_.size());
-        heading("內功", count, manuals.y - 34, manuals.x + manuals.w);
-        if (!count) label("無", Type::body, manuals.x, manuals.y + 10, muted, 100);
+        heading("內功", count, skills.y - 34, skills.x + skills.w);
+        if (!count) label("無", Type::body, skills.x, skills.y + 10, muted, 100);
         const int columns = std::max(5, (count + 2) / 3);
         for (int i = 0; i < count; ++i)
         {
             const auto& skill = *neigong_[i];
-            const auto cell = UiGeometry::gridCell(manuals, i, columns, 3);
-            asset("item", skill.itemId, {cell.x, cell.y + 2, 36, 36});
-            label(skill.name, Type::metadata, cell.x + 43, cell.y + 12, chessRewardTierColor(skill.tier), cell.w - 44);
+            const auto cell = UiGeometry::gridCell(skills, i, columns, 3);
+            const bool names = cell.w >= 44 + 6 * Type::metadata;
+            const int side = std::min(cell.w, 36);
+            const int x = names ? cell.x : cell.x + (cell.w - side) / 2;
+            asset("chess-magic-icons", skill.iconId, {x, cell.y + (cell.h - side) / 2, side, side});
+            if (names)
+                label(skill.name, Type::metadata, cell.x + 43, cell.y + 12, chessRewardTierColor(skill.tier), cell.w - 44);
         }
     }
 
@@ -137,7 +141,7 @@ private:
         controlLabel({0, 632, sheet.x, 32}, talent_, Type::body, ink);
         drawUnits();
         drawSynergies();
-        drawManuals();
+        drawNeigong();
     }
 
     const ChessRewardLineupContext& lineup_;

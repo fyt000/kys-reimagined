@@ -1,6 +1,6 @@
 # With the demo local save, open the catalogue and a nested glossary entry (5, 10).
 scene: shop
-frames: 131
+frames: 156
 simplified: false
 events:
   - [2, click, 350, 680]
@@ -23,10 +23,17 @@ events:
   - [67, click, 239, 44]
   - [72, click, 145, 44]
   - [77, click, 340, 44]
-  - [82, click, 432, 44]
-  - [87, click, 527, 44]
-  # Drag without selecting a card (105). Return to the shop and hover (130).
-  - [92, click, 241, 44]
-  - [97, drag, 750, 502, 105, 750, 250]
-  - [109, click, 1160, 44]
-  - [112, move, 533, 556]
+  # Compare all internal skills (80), inspect a duration (85) and filter by tier (95).
+  - [82, click, 808, 224]
+  - [87, key, Escape]
+  - [92, click, 336, 113]
+  - [97, key, End]
+  - [102, click, 432, 44]
+  # Returning from Effects restores the last filtered card (110).
+  - [107, click, 340, 44]
+  - [112, click, 527, 44]
+  # Drag without selecting a card (130). Return to the shop and hover (155).
+  - [117, click, 241, 44]
+  - [122, drag, 750, 502, 130, 750, 250]
+  - [134, click, 1160, 44]
+  - [137, move, 533, 556]

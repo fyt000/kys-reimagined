@@ -17,11 +17,12 @@ struct ChessMagicDefinition;
 struct NeigongDef
 {
     int magicId;
-    int itemId;
+    int itemId = -1;
     int tier;
     std::string name;
     std::vector<EffectRule> rules;
     std::vector<GameplayEffect> effects;
+    int iconId{};
 };
 
 struct NeigongConfig

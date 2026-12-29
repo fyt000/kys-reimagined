@@ -104,7 +104,7 @@ ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained)
         .title = neigong.name,
         .subtitle = obtained ? "已獲得" : "",
         .badge = chessRewardTierLabel(neigong.tier),
-        .image = {"item", neigong.itemId},
+        .image = {"chess-magic-icons", neigong.iconId},
         .accent = chessRewardTierColor(neigong.tier),
         .category = chessRewardTierLabel(neigong.tier),
     };
@@ -195,7 +195,7 @@ ChessSelection chessLineupSelection(const ChessGameSession& session, const Chess
         neigongs.rows.push_back({
             .text = neigong.name, .color = color,
             .detail = {.text = joinEffectDescriptionRows(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · ")},
-            .cells = ChessOverviewCells{.image = {"item", neigong.itemId},
+            .cells = ChessOverviewCells{.image = {"chess-magic-icons", neigong.iconId},
                 .value = chessRewardTierLabel(neigong.tier), .valueColor = color},
         });
     }
@@ -400,12 +400,19 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
         break;
     case Equipment:
         data.title = "選擇裝備獎勵";
+        data.layout = ChessSelectionLayout::ItemReward;
         std::ranges::stable_sort(options, {}, [&](const auto& option) {
             const auto& gear = *equipmentDefinition(content, option.value);
             return std::tuple{option.goldCost, gear.tier, gear.equipType};
         });
         break;
-    case InternalSkill: data.title = "內功對所有成員自動生效"; break;
+    case InternalSkill:
+        data.title = "內功對所有成員自動生效";
+        data.layout = ChessSelectionLayout::Neigong;
+        std::ranges::stable_sort(options, {}, [&](const auto& option) {
+            return std::pair{option.goldCost, neigongDefinition(content, option.value).tier};
+        });
+        break;
     case Piece: data.title = "選擇棋子"; break;
     case StarUpgrade: data.title = chessStarUpgradeRewardTitle(state, pending); break;
     case ChallengeReward:
@@ -429,7 +436,12 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
         card.key = option.id;
         if (pending.kind == BackboneConversion || pending.kind == Synergy) continue;
         if (!card.subtitle.empty()) card.subtitle += " · ";
-        card.subtitle += option.goldCost > 0 ? std::format("額外候選 {} 金", option.goldCost) : "免費";
+        if (pending.kind == InternalSkill && option.goldCost > 0)
+        {
+            card.subtitle += std::format("{} 金", option.goldCost);
+            card.subtitleColor = ChessUiStyle::gold;
+        }
+        else card.subtitle += option.goldCost > 0 ? std::format("額外候選 {} 金", option.goldCost) : "免費";
         card.actionLabel = option.goldCost > 0 ? std::format("支付 {} 金", option.goldCost) : "免費領取";
     }
     return {std::move(data), std::move(pending), std::move(alternate)};

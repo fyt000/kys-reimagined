@@ -492,11 +492,14 @@ TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][
     CHECK_FALSE(chessGameVersionsCompatible("0.2.21", "0.2.23"));
 }
 
-TEST_CASE("cosmetic combo icons do not change the gameplay content fingerprint", "[chess][content][combo][fingerprint]")
+TEST_CASE("cosmetic icons do not change the gameplay content fingerprint", "[chess][content][combo][fingerprint]")
 {
     auto data = syntheticContentData(Difficulty::Normal);
-    data.combos.front().iconId = 37;
-    const ChessGameContent ordinary(syntheticContentData(Difficulty::Normal));
+    data.neigong.push_back({.magicId = 5, .itemId = 9, .tier = 1, .name = "測試內功"});
+    const ChessGameContent ordinary(data);
+    SECTION("combo") { data.combos.front().iconId = 37; }
+    SECTION("technique") { data.magics.at(5).IconID = 418; }
+    SECTION("internal skill") { data.neigong.front().iconId = 418; }
     CHECK(ordinary.contentFingerprint() == ChessGameContent(std::move(data)).contentFingerprint());
 }
 
@@ -1227,22 +1230,35 @@ TEST_CASE("internal skill configuration can override legacy names with Tradition
     ChessMagicDefinition magic;
     magic.ID = 93;
     magic.Name = "舊版名稱";
+    magic.IconID = 418;
     const std::map<int, ChessItemDefinition> items{{item.id, item}};
     const std::map<int, ChessMagicDefinition> magics{{magic.ID, magic}};
     ChessDiagnosticCollector diagnostics;
     NeigongConfig resultConfig;
     std::vector<NeigongDef> pool;
 
-    REQUIRE(loadChessNeigong(
-        config.generic_string(),
-        items,
-        magics,
-        diagnostics.sink(),
-        resultConfig,
-        pool));
-
-    REQUIRE(pool.size() == 1);
-    CHECK(pool.front().name == "聖火神功");
+    SECTION("a manual pointing to an unknown skill reports a content error")
+    {
+        CHECK_FALSE(loadChessNeigong(config.generic_string(), items, {}, diagnostics.sink(), resultConfig, pool));
+        CHECK(diagnostics.hasErrors());
+        CHECK(pool.empty());
+    }
+    SECTION("manual and painting retain their independent IDs")
+    {
+        REQUIRE(loadChessNeigong(config.generic_string(), items, magics, diagnostics.sink(), resultConfig, pool));
+        REQUIRE(pool.size() == 1);
+        CHECK(pool.front().name == "聖火神功");
+        CHECK(pool.front().itemId == 1);
+        CHECK(pool.front().iconId == 418);
+    }
+    SECTION("a new internal skill can be offered without an inventory manual")
+    {
+        REQUIRE(loadChessNeigong(config.generic_string(), {}, magics, diagnostics.sink(), resultConfig, pool));
+        REQUIRE(pool.size() == 1);
+        CHECK(pool.front().magicId == 93);
+        CHECK(pool.front().itemId == -1);
+        CHECK(pool.front().iconId == 418);
+    }
 }
 
 TEST_CASE("diagnostics are collected without writing protocol output", "[chess][content]")

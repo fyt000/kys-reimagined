@@ -9,7 +9,21 @@
 namespace KysChess
 {
 
-enum class ChessSelectionLayout { Catalogue, ShortChoice, Talent, Overview, Tabbed };
+enum class ChessSelectionLayout { Catalogue, ItemReward, Neigong, ShortChoice, Talent, Overview, Tabbed };
+
+inline constexpr int chessNeigongSingleRow = 6;
+inline constexpr int chessNeigongRewardPageSize = 10;
+
+constexpr int chessNeigongPageSize(bool browseOnly)
+{
+    // Catalogue cards have no purchase button or lineup strip.
+    return browseOnly ? 20 : chessNeigongRewardPageSize;
+}
+
+constexpr UiRect chessSelectionCatalogueFrame(ChessSelectionLayout layout, bool browseOnly)
+{
+    return {16, 80, 1248, layout == ChessSelectionLayout::Neigong && browseOnly ? 624 : 560};
+}
 
 inline constexpr UiRect chessTalentSelectionTableFrame{ 388, 270, 852, 348 };
 inline constexpr int chessTalentSelectionTableFontSize = 18;
@@ -33,14 +47,21 @@ struct ChessSelectionGrid
     bool scrollable{};
 };
 
-constexpr ChessSelectionGrid chessSelectionGrid(ChessSelectionLayout layout, bool browseOnly = false)
+constexpr ChessSelectionGrid chessSelectionGrid(ChessSelectionLayout layout, bool browseOnly = false, int choices = 0)
 {
     using enum ChessSelectionLayout;
     switch (layout)
     {
     case Catalogue: return {4, 138, {8, 10}, true};
+    case ItemReward:
+        if (choices > 0 && choices <= 4) return {choices, 324, {8, 10}, true};
+        return {4, 242, {8, 10}, true};
+    case Neigong:
+        if (choices <= chessNeigongSingleRow) return {std::max(1, choices), 486, {12, 12}};
+        if (browseOnly && choices > chessNeigongRewardPageSize) return {5, choices > 15 ? 136 : 182, {8, 8}};
+        return {(std::min(choices, chessNeigongRewardPageSize) + 1) / 2, 243, {12, 12}};
     case Overview: return {1, browseOnly ? 60 : 50, {0, browseOnly ? 4 : 6}, true};
-    case ShortChoice: return {3, 504, {12, 0}};
+    case ShortChoice: return {choices ? choices : 3, 504, {12, 0}};
     case Talent: return {1, 98, {0, 10}, true};
     case Tabbed: return {};
     }

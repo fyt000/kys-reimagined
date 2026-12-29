@@ -143,7 +143,7 @@ void drawEntry(const ChessCharacterEntry& entry, UiRect frame, int size,
     bool stacked, int secondLineRightReserve = 0, const std::function<void(UiRect)>& bindForm = {})
 {
     const bool hasArt = !entry.imageGroup.empty();
-    const int art = std::min(frame.h - 8, size + 12);
+    const int art = entry.attackForm ? frame.h - 8 : std::min(frame.h - 8, size + 12);
     int x = frame.x + 4;
     int titleX = x;
     if (hasArt)
@@ -152,9 +152,9 @@ void drawEntry(const ChessCharacterEntry& entry, UiRect frame, int size,
         x += art + 8;
         titleX = x;
     }
-    else if (entry.ultimate)
+    if (entry.ultimate && stacked)
     {
-        // Compact inline ultimate emblem beside the title so long names and the stacked stats row keep full width.
+        // Keep the full width for long ability names in the compact inspector.
         const int ultIcon = std::min(18, size);
         asset("chess-preparation", iconId(Icon::Ultimate),
             { titleX, frame.y + 6 + (size - ultIcon) / 2, ultIcon, ultIcon }, false, gold);

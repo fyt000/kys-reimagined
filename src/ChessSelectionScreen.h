@@ -73,7 +73,8 @@ private:
     bool expandedCard_{};
     bool expanded() const { return expandedCard_ || inspector_.expanded(); }
 
-    const ChessSelectionGrid grid_ = chessSelectionGrid(data_.layout, data_.browseOnly);
+    ChessSelectionGrid grid_ = chessSelectionGrid(data_.layout, data_.browseOnly, int(data_.cards.size()));
+    UiPages neigongPages_;
 
     void filter();
     void select(int index);
@@ -87,7 +88,8 @@ private:
     void drawListInspection(int top, const char* back);
     void resetDetails();
     void layoutDetails(UiRect viewport, int contentHeight);
-    void drawCards(UiRect viewport, auto drawItem);
+    void drawCards(UiRect viewport, auto drawItem, const UiPages* pages = nullptr);
+    void drawNeigongCard(const ChessSelectionItem& item, UiRect frame, int index);
     void closeInspection();
     void characterInspector(const ChessCharacterPresentation& character, UiRect frame,
         std::optional<UiRect> navigationFrame = std::nullopt);

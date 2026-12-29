@@ -161,6 +161,25 @@ TEST_CASE("prebattle overview keeps both teams, equipment, neigong and synergy p
     }
 }
 
+TEST_CASE("long internal skill lists leave room for the hidden count on both teams", "[chess][battle][gui][layout]")
+{
+    namespace Layout = ChessBattleOverviewLayout;
+    for (int side = 0; side < 2; ++side)
+    {
+        const auto button = Layout::neigong(side);
+        const auto strip = Layout::neigongStrip(button);
+        CHECK(UiGeometry::intersection(button, strip) == strip);
+        for (const int count : {1, 9, 10, 11, 19, 41})
+        {
+            const int shown = Layout::neigongIcons(strip.w, count);
+            CHECK(shown > 0);
+            CHECK(shown <= count);
+            CHECK(shown * Layout::skillStep + (shown < count ? 40 : 0) <= strip.w);
+            if (count * Layout::skillStep <= strip.w) CHECK(shown == count);
+        }
+    }
+}
+
 TEST_CASE("prebattle loading credits cached steps and skips their work", "[chess][loading]")
 {
     using namespace ScenePreloader;

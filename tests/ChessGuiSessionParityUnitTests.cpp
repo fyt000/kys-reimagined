@@ -336,6 +336,9 @@ TEST_CASE("Reward cards submit the displayed option after filtering and sorting"
     CHECK(session.state() == state);
     REQUIRE(menu.selection.cards.size() == 3);
     REQUIRE(menu.pending.options.size() == 3);
+    CHECK(menu.selection.layout == ChessSelectionLayout::ItemReward);
+    CHECK(menu.selection.cards[0].image.group == "item");
+    CHECK(menu.selection.cards[0].image.id == 800);
     CHECK(menu.selection.cards[0].key == "lower");
     CHECK(menu.selection.cards[1].key == "free");
     CHECK(menu.selection.cards[2].key == "paid");
@@ -346,6 +349,41 @@ TEST_CASE("Reward cards submit the displayed option after filtering and sorting"
     CHECK(session.state().money == 0);
     REQUIRE(session.state().equipmentInventory.size() == 1);
     CHECK(session.state().equipmentInventory.begin()->second.itemId == 800);
+}
+
+TEST_CASE("Internal skill rewards show the skill painting while granting the gameplay move", "[chess][gui][reward]")
+{
+    auto data = configuredMapChoiceData();
+    data.magics.at(1).IconID = 416;
+    data.magics.emplace(901, ChessMagicDefinition{.ID = 901, .Name = "測試心法", .IconID = 450});
+    data.neigong.push_back({.magicId = 901, .itemId = 801, .tier = 1, .name = "測試心法", .iconId = 450});
+    data.neigong.push_back({.magicId = 1, .itemId = 800, .tier = 2, .name = "測試內功", .iconId = 416});
+    ChessGameSession session(std::make_shared<const ChessGameContent>(std::move(data)), 17);
+    const auto unit = buildChessCharacterPresentation(session.content(), session.state(), 10, 1, -1, ChessCharacterContext::RunPool);
+    REQUIRE_FALSE(unit.abilities.empty());
+    CHECK(unit.abilities.front().imageGroup == "chess-magic-icons");
+    CHECK(unit.abilities.front().imageId == 416);
+    auto state = session.state();
+    state.phase = ChessSessionPhase::RewardChoice;
+    state.money = 8;
+    using enum ChessRewardKind;
+    state.pendingRewards = {{.kind = InternalSkill, .options = {
+        {"learn", InternalSkill, 901, 0, 4}, {"free", InternalSkill, 1}}}};
+    restoreTestState(session, state);
+    const auto menu = chessRewardMenu(session);
+    REQUIRE(menu.selection.cards.size() == 2);
+    CHECK(menu.selection.layout == ChessSelectionLayout::Neigong);
+    CHECK(menu.selection.cards.front().key == "free");
+    const auto& card = menu.selection.cards.back();
+    CHECK(card.subtitle == "4 金");
+    CHECK(card.actionLabel == "支付 4 金");
+    CHECK(card.image.group == "chess-magic-icons");
+    CHECK(card.image.id == 450);
+    CHECK(card.key == menu.pending.options.back().id);
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = menu.pending.options.back().id}).accepted);
+    CHECK(session.state().money == 4);
+    CHECK(session.state().obtainedNeigongIds.contains(901));
+    CHECK_FALSE(session.state().obtainedNeigongIds.contains(1));
 }
 
 TEST_CASE("Back from a talent choice distinguishes keep, defer and leave unchanged", "[chess][gui][reward]")

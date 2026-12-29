@@ -20,6 +20,7 @@ struct ChessMagicDefinition
     int AttackSoundID = -1;
     int HitSoundID = -1;
     int UltimateOpeningMpPct{};
+    int IconID{};
 };
 
 }

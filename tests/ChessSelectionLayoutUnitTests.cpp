@@ -5,6 +5,7 @@
 
 #include "UiPages.h"
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 using namespace KysChess;
 
@@ -93,6 +94,17 @@ TEST_CASE("Selection grids share card geometry across input and rendering", "[ch
     using enum ChessSelectionLayout;
     CHECK(chessSelectionGrid(Catalogue).columns == 4);
     CHECK(chessSelectionGrid(Catalogue).scrollable);
+    const auto rewards = chessSelectionGrid(ItemReward);
+    CHECK(rewards.columns == 4);
+    CHECK(rewards.scrollable);
+    CHECK(rewards.rowStep > chessSelectionGrid(Catalogue).rowStep);
+    CHECK(2 * rewards.rowStep - rewards.gap.h <= 560 - 70 - 16);
+    const auto single = chessSelectionGrid(ItemReward, false, 3);
+    CHECK(single.columns == 3);
+    CHECK(single.rowStep > rewards.rowStep);
+    CHECK(single.rowStep - single.gap.h <= 560 - 70 - 16);
+    CHECK(chessSelectionGrid(ItemReward, false, 5).rowStep == rewards.rowStep);
+    CHECK(chessSelectionGrid(ShortChoice, false, 2).columns == 2);
     CHECK(chessSelectionGrid(Overview).scrollable);
     CHECK(chessSelectionGrid(Overview).rowStep == 50);
     CHECK(chessSelectionGrid(Overview, true).rowStep == 60);
@@ -101,6 +113,35 @@ TEST_CASE("Selection grids share card geometry across input and rendering", "[ch
     CHECK(6 * chessSelectionGrid(Talent).rowStep - chessSelectionGrid(Talent).gap.h <= 600);
     CHECK(chessSelectionGrid(ShortChoice).columns == 3);
     CHECK_FALSE(chessSelectionGrid(ShortChoice).scrollable);
+}
+
+TEST_CASE("Internal skill rewards and catalogue pages keep every filtered choice addressable", "[chess][ui][layout]")
+{
+    const bool browse = GENERATE(false, true);
+    const int perPage = chessNeigongPageSize(browse);
+    CHECK(perPage == (browse ? 20 : 10));
+    const auto panel = chessSelectionCatalogueFrame(ChessSelectionLayout::Neigong, browse);
+    CHECK(panel.contains({40, 260}));
+    CHECK(panel.contains({720, 680}) == browse);
+    for (int count = 1; count <= 2 * perPage + 1; ++count)
+    {
+        UiPages pages;
+        pages.layout(count, perPage);
+        int seen = 0;
+        do
+        {
+            const int choices = pages.end() - pages.first();
+            const auto grid = chessSelectionGrid(ChessSelectionLayout::Neigong, browse, choices);
+            CHECK_FALSE(grid.scrollable);
+            CHECK(grid.columns <= 6);
+            const int rows = (choices + grid.columns - 1) / grid.columns;
+            CHECK(rows == (choices <= 6 ? 1 : (choices + 4) / 5));
+            CHECK(rows * grid.rowStep - grid.gap.h <= panel.h - 70 - 16);
+            CHECK(pages.first() == seen);
+            seen += choices;
+        } while (pages.turn(1));
+        CHECK(seen == count);
+    }
 }
 
 TEST_CASE("Paging stops at both ends and clamps after the last item disappears", "[ui][layout][preparation]")

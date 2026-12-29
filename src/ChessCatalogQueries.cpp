@@ -610,6 +610,7 @@ ChessAbilityMetadata abilityMetadata(
         attackSpeed,
         effectiveSpeed,
         castProfile.attackSpeedBonusPct,
+        magic.IconID,
     };
 }
 }  // namespace

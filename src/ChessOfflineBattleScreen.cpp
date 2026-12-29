@@ -342,7 +342,7 @@ void ChessOfflineBattleScreen::refreshPrefetch()
         }
         for (const int magicId : team->obtainedNeigongIds)
         {
-            prefetch_->texture("item", neigongDefinition(content, magicId).itemId);
+            prefetch_->texture("chess-magic-icons", neigongDefinition(content, magicId).iconId);
         }
         for (const auto& combo : synergiesFor(side))
         {
@@ -516,7 +516,8 @@ UiTask<> ChessOfflineBattleScreen::showNeigong(int side)
 {
     const auto* team = teamComposition(side);
     if (!team || team->obtainedNeigongIds.empty()) co_return;
-    ChessSelection list{ .title = side == 0 ? "我方內功" : "對手內功", .browseOnly = true };
+    ChessSelection list{.title = side == 0 ? "我方內功" : "對手內功",
+        .layout = ChessSelectionLayout::Neigong, .browseOnly = true};
     for (const auto& skill : session_.content().neigong())
     {
         if (team->obtainedNeigongIds.contains(skill.magicId))

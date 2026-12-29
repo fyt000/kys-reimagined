@@ -29,6 +29,18 @@ inline UiRect neigong(int side)
     return { frame.x + 156, frame.y + 8, frame.w - 168, 34 };
 }
 
+inline constexpr int skillStep = 32;
+
+inline constexpr UiRect neigongStrip(UiRect button)
+{
+    return {button.x + 80, button.y, button.w - 112, button.h};
+}
+
+inline constexpr int neigongIcons(int width, int count)
+{
+    return count * skillStep <= width ? count : (width - 40) / skillStep;
+}
+
 inline int rowHeight(int rowCount)
 {
     assert(rowCount >= 1 && rowCount <= maximumUnits);

@@ -21,6 +21,7 @@ WORKFLOWS = {
     "alliance": ("alliance",),
     "gambler": ("gambler",),
     "lineup": ("lineup",),
+    "neigong": ("neigong",),
 }
 
 
@@ -49,6 +50,12 @@ def demo(args):
     from tools.dev.generate_chess_ui_fixtures import native_checkpoint
 
     args.output.mkdir(exist_ok=True, parents=True)
+
+    def save(name, checkpoint):
+        target = args.output / f"{name}.json"
+        target.write_text(json.dumps(checkpoint, ensure_ascii=False), encoding="utf-8")
+        print(target)
+
     for name in ("local", "opponent", "backbone", "alliance", "gambler", "lineup"):
         seed = 2 if name == "opponent" else 1
         new = {"difficulty": "easy" if name == "lineup" else "hard", "seed": f"0x{seed:016x}", "detail": "compact"}
@@ -66,9 +73,17 @@ def demo(args):
         else:
             new["talent"] = name
         _, checkpoint = native_checkpoint(args, new, actions=actions)
-        target = args.output / f"{name}.json"
-        target.write_text(json.dumps(checkpoint, ensure_ascii=False), encoding="utf-8")
-        print(target)
+        save(name, checkpoint)
+        if name == "lineup":
+            # Win the fourth fight through the CLI, retaining enough gold to buy the fourth choice.
+            _, reward = native_checkpoint(args, new, source=checkpoint, actions=[
+                {"type": "choose_reward", "reward_id": "equipment:47"},
+                {"type": "buy_exp"}, {"type": "buy_exp"},
+                {"type": "buy_shop_slot", "slot": 0}, {"type": "buy_shop_slot", "slot": 2},
+                {"type": "equip", "equipment_instance_id": 1, "target_chess_instance_id": 5},
+                {"type": "prepare_battle"}, {"type": "start_battle"},
+            ])
+            save("neigong", reward)
 
 
 def regress(args):

@@ -1615,7 +1615,7 @@ struct ChessPreparationScreen::InspectorGrid : UiChoiceList
             controlSurface(frame, state);
             if (!gear)
             {
-                asset("item", item.image, {frame.x + 6, frame.y + 4, 44, 46}, true);
+                asset("chess-magic-icons", item.image, {frame.x + 6, frame.y + 4, 44, 46}, true);
                 label(item.name, 18, frame.x + 62, frame.y + 18, item.tier, frame.w - 96);
                 icon(Icon::Right, {frame.x + frame.w - 26, frame.y + 20, 16, 16}, muted);
                 return;
@@ -2033,7 +2033,7 @@ void ChessPreparationScreen::neigongInspector()
         std::vector<InspectorGrid::Item> items;
         for (const auto& ng : session_.content().neigong())
             if (session_.state().obtainedNeigongIds.contains(ng.magicId))
-                items.push_back({ng.magicId, ng.itemId, ng.name, chessRewardTierColor(ng.tier)});
+                items.push_back({ng.magicId, ng.iconId, ng.name, chessRewardTierColor(ng.tier)});
         if (items.empty()) label("尚未獲得內功", 18, x, y + 80, muted);
         else
         {
@@ -2044,7 +2044,7 @@ void ChessPreparationScreen::neigongInspector()
     }
     const auto& ng = neigongDefinition(session_.content(), page_.neigongId);
     label("內功詳情", 24, x, y + 8, gold);
-    asset("item", ng.itemId, {x, y + 64, 64, 64}, true);
+    asset("chess-magic-icons", ng.iconId, {x, y + 64, 64, 64}, true);
     label(ng.name, 22, x + 78, y + 80, chessRewardTierColor(ng.tier), width - 82, 2);
     rows = panelTextRowsForEffectDescription(describeGameplayEffects(ng.effects, EffectDescriptionStyle::Full));
     rows.insert(rows.begin(), {.text = "對所有成員自動生效", .spacingAfter = 12});
