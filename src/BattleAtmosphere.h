@@ -516,6 +516,11 @@ public:
         };
         std::vector<Caster> casters;
         std::vector<BiomeKitSpriteRef> outdoorWalls;
+        // Wall clipping depends only on the snapped cells and sunlight, not on sub-tile scrolling.
+        std::vector<Caster> clippedWalls;
+        std::vector<BattleCastShadow> wallStrips;
+        SDL_FPoint wallRay{};
+        std::uint8_t tallAlpha{}, lowAlpha{};
         struct BlockerRect { float x0{}, y0{}, x1{}, y1{}; };
         struct ShoulderSlab { double enter, exit, lo, hi; };
         std::vector<BlockerRect> nearbyBlockers;

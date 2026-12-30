@@ -123,6 +123,29 @@ TEST_CASE("Outdoor walls and posts cast the Classic strips through fractional sc
             CHECK(std::abs(a.castDy - b.castDy) < .001f);
         }
     }
+    const std::array pair{BattleOutdoorProp{post, patch.tile(32, 32), 1},
+        BattleOutdoorProp{rail, patch.tile(33, 32), 1}};
+    auto changed = profile;
+    const auto checkFresh = [&](std::span<const BattleOutdoorProp> walls) {
+        BattleAtmosphere::buildOutdoorShadows(walls, changed, actual, &scratch);
+        BattleAtmosphere::buildOutdoorShadows(walls, changed, expected);
+        REQUIRE(actual.size() == expected.size());
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            CHECK(actual[i].alpha == expected[i].alpha);
+            CHECK(actual[i].edgeX0 == expected[i].edgeX0);
+            CHECK(actual[i].edgeY1 == expected[i].edgeY1);
+            CHECK(actual[i].castDx == expected[i].castDx);
+            CHECK(actual[i].castDy == expected[i].castDy);
+        }
+    };
+    checkFresh(pair);
+    changed.tallWallShadowAlpha = 50;
+    checkFresh(pair);
+    changed.sun = BattleSunLight{105, 45};
+    checkFresh(pair);
+    checkFresh(std::span(pair).first(1));
+    checkFresh({});
     const auto garden = BattleAtmosphere::profileForSubMap(1006, BiomeThemeOverride::PeachValley, false);
     const std::array grove{
         BattleOutdoorProp{{BiomeKitPack::ChessHubs, ChessHubKitSprite::kPeachTree}, patch.tile(31, 30), 1},

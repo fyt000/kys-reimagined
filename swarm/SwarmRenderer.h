@@ -91,6 +91,7 @@ private:
         float angle{};
         bool fallen{};
         bool distant{};
+        bool crowd{};
         int wallPorts{};
         bool hero{};
         int lantern = -1;
@@ -125,7 +126,8 @@ private:
     void ellipse(Pointf center, float rx, float ry, Color edge, Color fill, int segments = 24);
     void ring(Pointf center, float radius, float width, Color color, float arc = 1.f);
     void image(const Sprite& sprite, std::span<const BattleSceneRenderMath::WallFade> fades);
-    void illuminate(const Sprite& sprite, std::span<SDL_Vertex> vertices, const BattleFogOfWar::SpriteSurface& surface);
+    void illuminate(const Sprite& sprite, std::span<SDL_Vertex> vertices,
+        const BattleFogOfWar::SpriteSurface& surface, int stride);
     Pointf lightPoint(Pointf screen, float height = 0) const;
     void updateFog();
     void drawFog();

@@ -97,13 +97,23 @@ TEST_CASE("Classic sprites keep atlas order and mirrored UVs across wall geometr
     CHECK(batch.indices[408] == 99);
     CHECK(batch.indices.back() == 102);
     const auto lit = batch.sprite(&page, frame, box, tint, true,
-        {.anchorX = 100, .left = .5f, .right = .5f, .sampleLight = true});
+        {.anchorX = 100, .left = .5f, .right = .5f, .lightGrid = BattleWallShading::LightGrid::Full});
     REQUIRE(lit.size() == 49);
     CHECK(lit[24].position.x == 100);
     CHECK(lit[24].position.y == 100);
     CHECK(lit[24].tex_coord.x == .25f);
     CHECK(lit[24].color.r == .5f);
     CHECK(lit[24].color.a == Catch::Approx(.8f));
+    BattleWallShading small{.lightGrid = BattleWallShading::LightGrid::Compact};
+    const auto decoration = batch.sprite(&page, frame, box, tint, true, small);
+    REQUIRE(decoration.size() == 9);
+    CHECK(small.gridStride() == 3);
+    CHECK(decoration[4].position.x == 100);
+    CHECK(decoration[4].position.y == 100);
+    CHECK(decoration[4].tex_coord.x == .25f);
+    small.contacts = {&contact, 1};
+    CHECK(small.gridStride() == 7);
+    CHECK(batch.sprite(&page, frame, box, tint, true, small).size() == 77);
 }
 
 TEST_CASE("Classic Chess and Swarm share fog at wall joins on both diagonals", "[battle][scene_render_math][swarm][map]")

@@ -999,13 +999,12 @@ BattleCastShadow propShadow(const BattleAtmosphereProfile& profile, float x, flo
 
 using CastShadowScratch = BattleAtmosphere::CastShadowScratch;
 
-void buildShadows(const BiomeKitScenePlan* plan, const BattleAtmosphereProfile& profile,
+void appendShadows(const BiomeKitScenePlan* plan, const BattleAtmosphereProfile& profile,
     BattleShadowLayout layout, CastShadowScratch& activeScratch, std::vector<BattleCastShadow>& outShadows)
 {
     auto refAt = [&](int x, int y) {
         return plan ? plan->at(x, y).foregroundPrimary : activeScratch.outdoorWalls[y * kGrid + x];
     };
-    outShadows.clear();
     auto inBounds = [](int x, int y) { return x >= 0 && x < kGrid && y >= 0 && y < kGrid; };
     auto isBlockedNeighbor = [&](int x, int y) {
         return inBounds(x, y) && isWallOrSolidRock(refAt(x, y));
@@ -1464,7 +1463,8 @@ void BattleAtmosphere::buildCastShadows(
             work.casters.push_back({cell.foregroundPrimary, {gx, gy}, elevPx, 1.f});
         }
     }
-    buildShadows(&plan, profile, layout, work, outShadows);
+    outShadows.clear();
+    appendShadows(&plan, profile, layout, work, outShadows);
 }
 
 void BattleAtmosphere::buildOutdoorShadows(std::span<const BattleOutdoorProp> props,
@@ -1495,15 +1495,37 @@ void BattleAtmosphere::buildOutdoorShadows(std::span<const BattleOutdoorProp> pr
         if (!wall.valid()) work.casters.push_back({prop.ref, {float(x), float(y)}, 0, 1});
         if (!wall.valid() || kind == ShadowCasterKind::TallWall) wall = prop.ref;
     }
-    for (auto& caster : work.casters)
-        caster.ref = work.outdoorWalls[int(caster.grid.y) * kGrid + int(caster.grid.x)];
+    outShadows.clear();
+    if (!work.casters.empty())
+    {
+        for (auto& caster : work.casters)
+            caster.ref = work.outdoorWalls[int(caster.grid.y) * kGrid + int(caster.grid.x)];
+        const auto ray = profile.sun.gridShadow(96.f);
+        const auto sameWall = [](const auto& a, const auto& b) {
+            return a.ref == b.ref && a.grid.x == b.grid.x && a.grid.y == b.grid.y;
+        };
+        if (ray.x != work.wallRay.x || ray.y != work.wallRay.y ||
+            profile.tallWallShadowAlpha != work.tallAlpha || profile.lowWallShadowAlpha != work.lowAlpha ||
+            !std::ranges::equal(work.casters, work.clippedWalls, sameWall))
+        {
+            work.clippedWalls = work.casters;
+            work.wallRay = ray;
+            work.tallAlpha = profile.tallWallShadowAlpha;
+            work.lowAlpha = profile.lowWallShadowAlpha;
+            work.wallStrips.clear();
+            appendShadows(nullptr, profile, BattleShadowLayout::ClassicIsometric, work, work.wallStrips);
+        }
+        outShadows = work.wallStrips;
+        work.casters.clear();
+    }
     for (const auto& prop : props)
     {
         const auto kind = classifyShadowCaster(prop.ref);
         if (kind != ShadowCasterKind::Tree && kind != ShadowCasterKind::Prop) continue;
         work.casters.push_back({prop.ref, patch.coordinates(prop.foot.x, prop.foot.y) - offset, 0, prop.scale});
     }
-    buildShadows(nullptr, profile, BattleShadowLayout::ClassicIsometric, work, outShadows);
+    if (!work.casters.empty())
+        appendShadows(nullptr, profile, BattleShadowLayout::ClassicIsometric, work, outShadows);
     if (work.outdoorWalls.empty()) return;
     for (auto& shadow : outShadows)
     {

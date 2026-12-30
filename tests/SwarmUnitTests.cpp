@@ -264,6 +264,15 @@ TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpol
     f.shoot(from, {240, 0}, 2);
     const FrameSample half{.5f};
     CHECK(half.position(f.missiles.front()).x == from.x);
+    const auto& shot = f.missiles.front();
+    CHECK(shot.visibleLength(half.position(shot)) == shot.radius);
+    Missile fragment{from, {10, 0}, Art::Meridians, 10, 6};
+    CHECK(fragment.visibleLength(half.position(fragment)) == 6);
+    fragment.position += fragment.velocity;
+    CHECK(fragment.visibleLength(half.position(fragment)) == 6);
+    CHECK(fragment.visibleLength(fragment.position) == 10);
+    fragment.distanceBeforeStep = 10;
+    CHECK(fragment.visibleLength(half.position(fragment)) == 15);
     auto enemy = testTarget(f, 7, from);
     enemy.impact = {1, 0};
     f.knockAway(enemy);

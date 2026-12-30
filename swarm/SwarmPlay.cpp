@@ -1,7 +1,6 @@
 #include "SwarmPlay.h"
 
 #include "Audio.h"
-#include "BattlePieceInspector.h"
 #include "ChessUiCommon.h"
 #include "GameUtil.h"
 #include "SwarmAssets.h"
@@ -209,6 +208,7 @@ private:
     int skillCount_{};
     Art selectedArt_{};
     UiRegion *radar_{}, *vitals_{}, *encounter_{};
+    HudBadges playerBadges_, enemyBadges_;
     UiRegion *pack_{}, *story_{};
     Art hoveredArt_ = Art::Count;
     const Landmark* hoveredSite_{};
@@ -245,11 +245,10 @@ private:
         if (state.hovered || state.focused) controlSurface(UiGeometry::inset(area.value_or(region->bounds()), 3), state);
     }
 
-    static UiRect withBadges(UiRect box, const Battle::BattleRuntimeUnitRecord& unit)
+    static UiRect withBadges(UiRect box, HudBadges& row, const Battle::BattleRuntimeUnitRecord& unit, int sinceWound = -1)
     {
-        bool any{};
-        forEachBattleBadge(unit, [&](const auto&) { any = true; });
-        if (any) box.h += 31;
+        row.layout(unit, box.w, [](int amount) { return displayTextAdvance(std::to_string(amount), 14); }, sinceWound);
+        if (!row.items.empty() || row.hidden) box.h += 31;
         return box;
     }
 
@@ -263,8 +262,9 @@ private:
     {
         const auto& f = game_.fight();
         const auto* enemy = game_.duel();
-        vitals_->setFrame(withBadges(Vitals, *f.player.unit));
-        encounter_->setFrame(enemy ? withBadges(Duel, *enemy->unit) : Timer);
+        vitals_->setFrame(withBadges(Vitals, playerBadges_, *f.player.unit,
+            f.player.lastWound ? f.frame - f.player.lastWound : -1));
+        encounter_->setFrame(enemy ? withBadges(Duel, enemyBadges_, *enemy->unit) : Timer);
         skillCount_ = 0;
         for (int i = 0; i < id(Art::Count); ++i)
             if (f.build.rank(Art(i))) arts_[skillCount_++] = Art(i);
@@ -478,30 +478,23 @@ private:
         if (const auto destination = trial.destination()) marker(trial.source, *destination, nullptr);
     }
 
-    void badges(const Battle::BattleRuntimeUnitRecord& unit, UiRect anchor, bool right) const
+    void badges(const HudBadges& row, UiRect anchor, bool right) const
     {
         int edge = right ? anchor.x + anchor.w : anchor.x;
         const int y = anchor.y + anchor.h + 5;
-        int remaining = anchor.w;
-        int hidden{};
-        forEachBattleBadge(unit, [&](const BattlePieceBadge& badge) {
-            const auto digits = badge.amount ? std::to_string(badge.amount) : std::string{};
-            const int width = badge.amount ? 32 + displayTextAdvance(digits, 14) : 28;
-            if (width + 36 > remaining)
-            {
-                ++hidden;
-                return;
-            }
+        for (const auto& [badge, width] : row.items)
+        {
             const int x = right ? edge - width : edge;
             const auto tint = badge.negative ? negative : badge.icon == BattleEffectIcon::Shield ? context
                 : badge.durationBudgetFrames ? exclusive : gold;
             panel({x, y, width, 26}, {20, 23, 25, 203});
             asset("chess-status", int(badge.icon), {x + 5, y + 4, 18, 18}, false, tint);
-            if (badge.amount) label(digits, 14, x + 26, y + 6, ink);
-            edge += right ? -width - 3 : width + 3;
-            remaining -= width + 3;
-        });
-        if (hidden) centered(std::format("+{}", hidden), 14, {right ? edge - 33 : edge, y, 33, 26}, ink);
+            if (badge.amount) label(std::to_string(badge.amount), 14, x + 26, y + 6, ink);
+            edge += right ? -width - HudBadges::Gap : width + HudBadges::Gap;
+        }
+        constexpr int countWidth = HudBadges::OverflowWidth;
+        if (row.hidden) centered(std::format("+{}", row.hidden), 14,
+            {right ? edge - countWidth : edge, y, countWidth, 26}, ink);
     }
 
     void encounter(const Combat& f, const Enemy* enemy)
@@ -531,7 +524,7 @@ private:
             const UiRect bar{x, y + 27, box.w - 164, 7};
             label(hp, 16, x + bar.w - displayTextAdvance(hp, 16), y + 2, ink);
             meter(bar, float(enemy->unit->vitals.hp)/enemy->unit->vitals.maxHp, keeper ? context : enemy->unit->invincible ? gold : enemyHealth);
-            badges(*enemy->unit, box, true);
+            badges(enemyBadges_, box, true);
             if (enemy->kind == Kind::Boss)
                 for (int i : {1, 2}) ui->fillColor(darkLabel, bar.x + i*bar.w/3, bar.y, 2, bar.h);
         }
@@ -574,7 +567,7 @@ private:
         meter({x, Vitals.y + 33, width, 8}, float(p.unit->vitals.hp)/maximum, p.unit->vitals.hp*4 < maximum ? enemyHealth : allyHealth);
         meter({x, Vitals.y + 47, width, 4}, std::min(1.f, p.xp/game_.experienceNeeded()),
             p.xp >= game_.experienceNeeded() ? gold : context);
-        badges(*p.unit, Vitals, false);
+        badges(playerBadges_, Vitals, false);
 
         const auto bag = pack_->bounds();
         hudPanel({Gutter, bag.y, bag.x + bag.w - Gutter, bag.h});

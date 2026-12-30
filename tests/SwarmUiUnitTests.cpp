@@ -9,6 +9,7 @@
 #include "SwarmTestFixture.h"
 #include "SwarmInspection.h"
 #include "SwarmPause.h"
+#include "SwarmPlay.h"
 #include "SwarmPerformance.h"
 #include "SystemSettings.h"
 #include "UiControls.h"
@@ -20,6 +21,40 @@
 
 using namespace KysChess::Swarm;
 using namespace UiTests;
+
+TEST_CASE("Swarm HUD ignores hit grace and reserves the count only for real overflow", "[swarm][ui]")
+{
+    KysChess::Battle::BattleRuntimeUnitRecord unit;
+    HudBadges row;
+    const auto measure = [](int amount) { return amount < 10 ? 8 : 16; };
+    unit.damage.hurtInvincFrames = 22;
+    for (int age : {0, 10, 21})
+    {
+        unit.invincible = 22 - age;
+        row.layout(unit, 256, measure, age);
+        CHECK(row.items.empty());
+        CHECK(row.hidden == 0);
+    }
+    unit.invincible = 90;
+    row.layout(unit, 256, measure, 0);
+    REQUIRE(row.items.size() == 1);
+    CHECK(row.items.front().badge.remainingFrames == 90);
+
+    unit.shield = 23;
+    unit.status.statusShield = 9;
+    // A two-digit shield and two icons fit exactly with two gaps.
+    row.layout(unit, 110, measure);
+    REQUIRE(row.items.size() == 3);
+    CHECK(row.items.front().badge.amount == 23);
+    CHECK(row.hidden == 0);
+    row.layout(unit, 109, measure);
+    REQUIRE(row.items.size() == 1);
+    CHECK(row.hidden == 2);
+    unit.shield = 0;
+    row.layout(unit, 109, measure);
+    CHECK(row.items.size() == 2);
+    CHECK(row.hidden == 0);
+}
 
 TEST_CASE("The SWARM chart only points out clues or deliberate discoveries, even without fog", "[swarm][map][ui]")
 {

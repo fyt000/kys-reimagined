@@ -179,6 +179,12 @@ struct Missile
     std::shared_ptr<VolleyHits> volley;
     Pointf home;
     bool fixedHome{};
+
+    float visibleLength(Pointf head) const
+    {
+        // New shots and split fragments already occupy their hit radius before the first step.
+        return std::max(radius, distanceBeforeStep + (head - previous).norm());
+    }
 };
 
 enum class GroundEffect { Default, PoisonPool, PoisonAura, Frost, Flower, IceCore, GuardCircle, Stone, Spark, Embers, FireLine, SunMark };

@@ -11,13 +11,19 @@ class BattleFogOfWar;
 
 struct BattleWallShading
 {
-    static constexpr int Columns = 6;
+    enum class LightGrid { None, Compact, Full };
+    static constexpr int Columns = 6, CompactColumns = 2;
     std::span<const BattleSceneRenderMath::WallFade> contacts;
     float anchorX{};
     float tileWidth = 36.f;
     float left = 1.f;
     float right = 1.f;
-    bool sampleLight{};
+    LightGrid lightGrid{};
+
+    int gridStride() const
+    {
+        return 1 + (contacts.empty() && lightGrid == LightGrid::Compact ? CompactColumns : Columns);
+    }
 
     void applyFog(const BattleFogOfWar& fog, Pointf center, int ports, float rowStep);
 };

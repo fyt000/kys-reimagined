@@ -270,7 +270,7 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
         const float left = bounds.x - sprite.foot.x, top = sprite.foot.y - sprite.lift - bounds.y;
         const BattleFogOfWar::SpriteSurface surface{lightPoint(sprite.foot, sprite.lift), {1, 0},
             left, left + bounds.w, top - bounds.h, top};
-        const bool sample = local && (sprite.angle || field.lightsSprite(surface));
+        const bool sample = local && (sprite.crowd || sprite.angle || field.lightsSprite(surface));
         if (sprite.angle)
         {
             const auto [pivot, scale] = sprite.placement();
@@ -278,10 +278,16 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
         }
         else
         {
-            shading.sampleLight = sample && !(reduced_ && sprite.distant);
+            if (sample && !sprite.crowd)
+            {
+                using Grid = BattleWallShading::LightGrid;
+                // Keep the center sample on small decorations without subdividing every leaf like a wall.
+                shading.lightGrid = sprite.wallPorts || sprite.fighter || std::max(bounds.w, bounds.h) > 144
+                    ? Grid::Full : Grid::Compact;
+            }
             batch_.sprite(tex->tex[slot], tex->sourceRect(slot), bounds, tint, sprite.flip, shading);
         }
-        if (sample) illuminate(sprite, std::span(batch_.vertices).subspan(first), surface);
+        if (sample) illuminate(sprite, std::span(batch_.vertices).subspan(first), surface, shading.gridStride());
         return;
     }
     // The same planted soles drive the articulated fighter and its ground projection.
@@ -307,12 +313,17 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
         for (auto& v : std::span(batch_.vertices).subspan(base))
             v.color.a *= BattleSceneRenderMath::wallOpacityAt(fades, v.position);
     for (int index : mesh.indices) batch_.indices.push_back(base + index);
-    if (local) illuminate(sprite, std::span(batch_.vertices).subspan(base),
-        {.anchor = lightPoint(sprite.foot, sprite.lift)});
+    if (local)
+    {
+        const auto bounds = sprite.bounds();
+        const float top = sprite.foot.y - sprite.lift - bounds.y;
+        illuminate(sprite, std::span(batch_.vertices).subspan(base),
+            {.anchor = lightPoint(sprite.foot, sprite.lift), .minZ = top - bounds.h, .maxZ = top}, 0);
+    }
 }
 
 void Renderer::illuminate(const Sprite& sprite, std::span<SDL_Vertex> vertices,
-    const BattleFogOfWar::SpriteSurface& surface)
+    const BattleFogOfWar::SpriteSurface& surface, int stride)
 {
     // Preserve painter order by applying the shared diffuse/scatter samples in the atlas batch.
     const auto& field = sight_.field();
@@ -331,16 +342,32 @@ void Renderer::illuminate(const Sprite& sprite, std::span<SDL_Vertex> vertices,
             color.b /= peak;
         }
     };
-    if (sprite.motion >= 0 || sprite.angle || (reduced_ && sprite.distant))
+    if (sprite.crowd)
     {
-        // A deformed mesh no longer has straight columns. Distant rigid fighters
-        // use just their four corners on the reduced-detail path.
+        // Small fighters share one vertical light column across their width. This also
+        // avoids tracing the same wall occlusion for every vertex in a walking pose.
+        field.prepareSpriteColumn(surface, 0, column_);
+        if (column_.empty()) return;
+        float previous{};
+        BattleSurfaceLight light;
+        for (auto& v : vertices)
+        {
+            const float height = sprite.foot.y - v.position.y;
+            if (&v == vertices.data() || previous != height) light = column_.sample(height);
+            previous = height;
+            apply(v, light);
+        }
+        return;
+    }
+    if (sprite.motion >= 0 || sprite.angle)
+    {
+        // A deformed mesh no longer has straight columns.
         for (auto& v : vertices)
             apply(v, field.surfaceLight({surface.anchor.x + (v.position.x - sprite.foot.x),
                 surface.anchor.y, sprite.foot.y - v.position.y}));
         return;
     }
-    constexpr auto stride = BattleWallShading::Columns + 1;
+    assert(stride > 0 && vertices.size() % stride == 0);
     for (int i = 0; i < stride; ++i)
     {
         field.prepareSpriteColumn(surface, vertices[i].position.x - sprite.foot.x, column_);
@@ -524,6 +551,10 @@ Renderer::Sprite* Renderer::scenery(TextureWarpper* tex, Pointf foot, float scal
     Sprite sprite{.texture = tex, .foot = foot, .scale = scale, .tint = fade(White, opacity),
         .flip = flip, .lift = lift, .ref = ref, .wallPorts = wallPorts};
     const auto r = sprite.bounds();
+    // A neighbor just outside the viewport can join or clip a visible wall shadow.
+    if (ref.valid() && r.x < 1280 + ColumnWidth && r.x + r.w > -ColumnWidth &&
+        r.y < 720 + 2 * RowHeight && r.y + r.h > -2 * RowHeight)
+        props_.push_back({ref, {Patch.x + foot.x, Patch.y + foot.y}, scale});
     if (r.x > 1281 || r.x + r.w < -1 || r.y > 721 || r.y + r.h < -1) return nullptr;
     sprites_.push_back(sprite);
     return &sprites_.back();
@@ -672,6 +703,7 @@ void Renderer::terrain(const Combat& f)
     const auto& palette = assets_.theme();
     ground(f.world);
     sprites_.clear();
+    props_.clear();
     lanterns_.clear();
     const auto kit = [&](BiomeKitSpriteRef ref, Pointf p, float scale, float opacity) {
         scenery(assets_.sprite(ref), p, scale, opacity, ref);
@@ -840,7 +872,6 @@ void Renderer::addCaster(const Sprite& sprite)
     }
     else if (!sprite.fighter)
     {
-        props_.push_back({sprite.ref, {Patch.x + p.x, Patch.y + p.y}, scale});
         const auto fixture = BattleAtmosphere::fixtureLight(sprite.ref);
         if (fixture != StageLight::None)
         {
@@ -905,7 +936,6 @@ void Renderer::prepareWave(const WaveFront& wave, Battle::BattleAttackForm shape
 void Renderer::lightScene(const Combat& f)
 {
     batch_.flush();
-    props_.clear();
     casters_.clear();
     lights_.clear();
     for (const auto& sprite : sprites_) addCaster(sprite);
@@ -1467,6 +1497,7 @@ void Renderer::prepareActors(const Combat& f)
             sprites_.back().cues = &e.cues;
             sprites_.back().cueScale = size;
         }
+        sprites_.back().crowd = !e.strong();
         sprites_.back().distant = !e.strong() && lengthSquared(offset) >= range * range;
         if (!attacking && !e.unit->controlled() && !sprites_.back().distant)
         {
@@ -1517,7 +1548,7 @@ void Renderer::prepareActors(const Combat& f)
             angle = right ? Tau*.25f : -Tau*.25f;
         }
         sprites_.push_back({.texture = tex, .foot = p, .scale = scale, .tint = fade(White, body.opacity()),
-            .flip = flip, .fighter = true, .lift = lift, .angle = angle, .fallen = true});
+            .flip = flip, .fighter = true, .lift = lift, .angle = angle, .fallen = true, .crowd = true});
     }
     for (const auto& effect : f.effects)
     {
@@ -1664,7 +1695,7 @@ void Renderer::projectile(const Missile& shot, int frame, bool ground)
     if (!visible(p, 180) || !sight_.visible(position)) return;
     const float size = hostile ? .53f : std::clamp(shot.radius / 52.f, .50f, .94f);
     const auto& profile = *look.profile;
-    const float distance = shot.distanceBeforeStep + (position - shot.previous).norm();
+    const float distance = shot.visibleLength(position);
     const float reveal = battleProjectileReveal(distance, battleWugongBodyLength(profile) * size);
     const float opacity = effectOpacity(shot.art, p, true);
     if (ground)

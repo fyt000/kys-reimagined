@@ -143,14 +143,15 @@ void BattleStatusVfx::Pulses::shieldChanged(int before, int after, int frame)
 
 void BattleStatusVfx::Pulses::transition(const BattleStatusVfxUnit& before, const BattleStatusVfxUnit& after, int frame)
 {
-    for (size_t i = 0; i < after.marks.size(); ++i)
-    {
-        const auto kind = static_cast<BattleStatusKind>(i);
-        if (after.marks[i] > before.marks[i])
-            contact({after.unitId, BattleContactChange::Kind::Applied, kind}, frame);
-        if (!after.marks[i] && before.marks[i] && statusCatalogEntry(kind).negative())
-            trigger(BattleCommonVfx::StatusRemoved, frame);
-    }
+    if (before.marks != after.marks)
+        for (size_t i = 0; i < after.marks.size(); ++i)
+        {
+            const auto kind = static_cast<BattleStatusKind>(i);
+            if (after.marks[i] > before.marks[i])
+                contact({after.unitId, BattleContactChange::Kind::Applied, kind}, frame);
+            if (!after.marks[i] && before.marks[i] && statusCatalogEntry(kind).negative())
+                trigger(BattleCommonVfx::StatusRemoved, frame);
+        }
     shieldChanged(before.shield, after.shield, frame);
     if (after.statusShield > before.statusShield || after.controlShield > before.controlShield)
         trigger(BattleCommonVfx::StatusGuard, frame);

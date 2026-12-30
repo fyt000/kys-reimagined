@@ -8,11 +8,11 @@
 
 namespace
 {
-template<int rows>
+template<int rows, int cols = BattleWallShading::Columns>
 void drawSpriteGrid(BattleSpriteBatch& batch, Texture* page, const std::array<SDL_Vertex, 4>& quad,
     const BattleWallShading& face)
 {
-    constexpr int cols = BattleWallShading::Columns, stride = cols + 1;
+    constexpr int stride = cols + 1;
     static constexpr auto indices = [] {
         std::array<int, cols * rows * 6> result{};
         BattleSceneRenderMath::writeGridIndices(cols, rows, result);
@@ -33,7 +33,8 @@ void drawSpriteGrid(BattleSpriteBatch& batch, Texture* page, const std::array<SD
             vertex.position = {px, std::lerp(a.position.y, b.position.y, v)};
             vertex.tex_coord = {std::lerp(a.tex_coord.x, b.tex_coord.x, u), std::lerp(a.tex_coord.y, b.tex_coord.y, v)};
             vertex.color = {a.color.r * shade, a.color.g * shade, a.color.b * shade, a.color.a};
-            vertex.color.a *= BattleSceneRenderMath::wallOpacityAt(face.contacts, vertex.position);
+            if (!face.contacts.empty())
+                vertex.color.a *= BattleSceneRenderMath::wallOpacityAt(face.contacts, vertex.position);
         }
     }
     batch.append(page, mesh, indices);
@@ -95,7 +96,8 @@ std::span<SDL_Vertex> BattleSpriteBatch::sprite(Texture* texture, Rect source, S
     const float v0 = source.y * invH, v1 = (source.y + source.h) * invH;
     if (flip) std::swap(u0, u1);
     const float left = bounds.x, top = bounds.y, right = left + bounds.w, bottom = top + bounds.h;
-    const bool flat = !shading.sampleLight && shading.contacts.empty() && shading.left == shading.right;
+    using Grid = BattleWallShading::LightGrid;
+    const bool flat = shading.lightGrid == Grid::None && shading.contacts.empty() && shading.left == shading.right;
     const float shade = flat ? shading.left : 1.f;
     const SDL_FColor color{tint.r * shade / 255.f, tint.g * shade / 255.f, tint.b * shade / 255.f, tint.a / 255.f};
     const std::array<SDL_Vertex, 4> quad{{
@@ -103,7 +105,9 @@ std::span<SDL_Vertex> BattleSpriteBatch::sprite(Texture* texture, Rect source, S
         {{right, bottom}, color, {u1, v1}}, {{left, bottom}, color, {u0, v1}},
     }};
     if (!shading.contacts.empty()) drawSpriteGrid<10>(*this, texture, quad, shading);
-    else if (shading.sampleLight) drawSpriteGrid<6>(*this, texture, quad, shading);
+    else if (shading.lightGrid == Grid::Full) drawSpriteGrid<6>(*this, texture, quad, shading);
+    else if (shading.lightGrid == Grid::Compact)
+        drawSpriteGrid<2, BattleWallShading::CompactColumns>(*this, texture, quad, shading);
     else if (!flat) drawSpriteGrid<1>(*this, texture, quad, shading);
     else
     {

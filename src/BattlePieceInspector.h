@@ -209,7 +209,7 @@ struct BattlePieceBadge
     BattleEffectLifetime lifetime = BattleEffectLifetime::Consumable;
 };
 
-inline void forEachBattleBadge(const Battle::BattleRuntimeUnitRecord& record, auto visit)
+inline void forEachBattleBadge(const Battle::BattleRuntimeUnitRecord& record, auto visit, bool includeInvincibility = true)
 {
     const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon, bool budget = false) {
         if (amount > 0)
@@ -218,7 +218,7 @@ inline void forEachBattleBadge(const Battle::BattleRuntimeUnitRecord& record, au
                 .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable});
     };
     protection("護盾", record.shield, false, BattleEffectIcon::Shield);
-    protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
+    if (includeInvincibility) protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
     protection("假死復甦", record.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
     protection("狀態護盾", record.status.statusShield, false, BattleEffectIcon::DamageBlock, true);
     protection("控制護盾", record.status.controlShield, false, BattleEffectIcon::SingleHitCap, true);
