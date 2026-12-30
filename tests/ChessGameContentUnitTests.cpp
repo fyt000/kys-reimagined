@@ -11,7 +11,7 @@
 #include "BattleSetupFactory.h"
 #include "battle/BattleRuntimeState.h"
 #include "GameVersion.h"
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <zlib.h>
 
@@ -172,9 +172,9 @@ class TemporaryConfigDirectory
 public:
     TemporaryConfigDirectory()
         : path_(std::filesystem::temp_directory_path()
-            / std::format(
-                "kys-chess-config-{}",
-                std::chrono::steady_clock::now().time_since_epoch().count()))
+            / pathFromUtf8(std::format(
+                "自走棋 測試-{}",
+                std::chrono::steady_clock::now().time_since_epoch().count())))
     {
         std::filesystem::create_directories(path_);
         std::ofstream output(path_ / "chess_talents.yaml", std::ios::binary);
@@ -355,7 +355,7 @@ TEST_CASE("challenge NPC roles use configured stats and a single skill at every 
         CHECK(magics.front().second == 900);
     }
 
-    auto invalid = YAML::LoadFile(path.string());
+    auto invalid = loadYamlFile(path);
     auto invalidData = syntheticContentData(Difficulty::Normal);
     SECTION("cannot join a recruitable pool") { invalidData.poolRoleIds.push_back(60); }
     SECTION("unknown appearance") { invalid["NPC角色"][0]["外觀角色ID"] = 999; }
@@ -394,7 +394,7 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
             每層承傷百分比: -3
 )");
     ChessDiagnosticCollector diagnostics;
-    auto combos = loadChessCombos(path.string(),
+    auto combos = loadChessCombos(path,
         [](std::string_view text) { return std::string(text); }, diagnostics.sink());
     REQUIRE(combos.size() == 1);
     CHECK(combos.front().iconId == 9);
@@ -469,7 +469,7 @@ TEST_CASE("combo configuration requires explicit nonnegative icon IDs", "[chess]
     SECTION("list icon") { combo["圖示"] = YAML::Load("[1, 2]"); }
     const auto path = files.write("icons.yaml", YAML::Dump(document));
     ChessDiagnosticCollector diagnostics;
-    const auto combos = loadChessCombos(path.string(),
+    const auto combos = loadChessCombos(path,
         [](std::string_view text) { return std::string(text); }, diagnostics.sink());
     CHECK(diagnostics.hasErrors() == !valid);
     if (valid)
@@ -1006,8 +1006,8 @@ TEST_CASE("challenge configuration rejects duplicate challenge names", "[chess][
     BalanceConfig result;
 
     CHECK_FALSE(loadBalanceConfig(
-        balance.generic_string(),
-        challenges.generic_string(),
+        balance,
+        challenges,
         [](std::string_view text) { return std::string(text); },
         diagnostics.sink(),
         result));
@@ -1032,8 +1032,8 @@ TEST_CASE("challenge configuration rejects duplicate reward meanings in one choi
     BalanceConfig result;
 
     CHECK_FALSE(loadBalanceConfig(
-        balance.generic_string(),
-        challenges.generic_string(),
+        balance,
+        challenges,
         [](std::string_view text) { return std::string(text); },
         diagnostics.sink(),
         result));
@@ -1059,8 +1059,8 @@ TEST_CASE("challenge configuration reads Traditional Chinese star and equipment 
     BalanceConfig result;
 
     REQUIRE(loadBalanceConfig(
-        balance.generic_string(),
-        challenges.generic_string(),
+        balance,
+        challenges,
         [](std::string_view text) { return std::string(text); },
         diagnostics.sink(),
         result));
@@ -1079,7 +1079,7 @@ TEST_CASE("talent configuration reads the strengthening parameters for each pool
     const auto challenge = files.write("challenge.yaml", "遠征挑戰: []\n");
     ChessDiagnosticCollector diagnostics;
     BalanceConfig result;
-    REQUIRE(loadBalanceConfig(balance.generic_string(), challenge.generic_string(),
+    REQUIRE(loadBalanceConfig(balance, challenge,
         [](std::string_view text) { return std::string(text); }, diagnostics.sink(), result));
 
     CHECK(result.allowsTalent(ChessTalentId::Protagonist));
@@ -1191,7 +1191,7 @@ TEST_CASE("late bloomer configuration loads training milestones and tier shields
     const auto challenge = files.write("challenge.yaml", "遠征挑戰: []\n");
     ChessDiagnosticCollector diagnostics;
     BalanceConfig result;
-    REQUIRE(loadBalanceConfig(balance.generic_string(), challenge.generic_string(),
+    REQUIRE(loadBalanceConfig(balance, challenge,
         [](std::string_view text) { return std::string(text); }, diagnostics.sink(), result));
     CHECK(result.talent(ChessTalentId::LateBloomer).evolutionWins == 31);
     CHECK(result.talent(ChessTalentId::LateBloomer).evolutionStatusShields == std::array{801, 401, 201, 0, 0});
@@ -1240,13 +1240,13 @@ TEST_CASE("internal skill configuration can override legacy names with Tradition
 
     SECTION("a manual pointing to an unknown skill reports a content error")
     {
-        CHECK_FALSE(loadChessNeigong(config.generic_string(), items, {}, diagnostics.sink(), resultConfig, pool));
+        CHECK_FALSE(loadChessNeigong(config, items, {}, diagnostics.sink(), resultConfig, pool));
         CHECK(diagnostics.hasErrors());
         CHECK(pool.empty());
     }
     SECTION("manual and painting retain their independent IDs")
     {
-        REQUIRE(loadChessNeigong(config.generic_string(), items, magics, diagnostics.sink(), resultConfig, pool));
+        REQUIRE(loadChessNeigong(config, items, magics, diagnostics.sink(), resultConfig, pool));
         REQUIRE(pool.size() == 1);
         CHECK(pool.front().name == "聖火神功");
         CHECK(pool.front().itemId == 1);
@@ -1254,7 +1254,7 @@ TEST_CASE("internal skill configuration can override legacy names with Tradition
     }
     SECTION("a new internal skill can be offered without an inventory manual")
     {
-        REQUIRE(loadChessNeigong(config.generic_string(), {}, magics, diagnostics.sink(), resultConfig, pool));
+        REQUIRE(loadChessNeigong(config, {}, magics, diagnostics.sink(), resultConfig, pool));
         REQUIRE(pool.size() == 1);
         CHECK(pool.front().magicId == 93);
         CHECK(pool.front().itemId == -1);
@@ -1338,8 +1338,8 @@ TEST_CASE("talent configuration rejects malformed identities ranges and legacy k
     BalanceConfig parsed;
     ChessDiagnosticCollector diagnostics;
     CHECK_FALSE(loadBalanceConfig(
-        path.string(),
-        challenge.string(),
+        path,
+        challenge,
         {},
         diagnostics.sink(),
         parsed));
@@ -1419,6 +1419,19 @@ TEST_CASE("ChessContentLoader::loadBalance parses early choice config without fu
     ChessContentLoadOptions missingHardOptions = easyOptions;
     missingHardOptions.difficulty = Difficulty::Hard;
     CHECK_FALSE(ChessContentLoader::loadBalance(missingHardOptions));
+    REQUIRE(diagnostics.hasErrors());
+    const auto& missing = diagnostics.diagnostics().back();
+    CHECK(missing.source == "平衡配置");
+    CHECK(missing.message.contains(pathToUtf8(std::filesystem::canonical(files.path()) / "chess_balance_hard.yaml")));
+    CHECK(missing.message.contains("找不到檔案"));
+    CHECK(missing.message.contains("完整解壓縮"));
+
+    files.write("chess_talents.yaml", "broken: [");
+    CHECK_FALSE(ChessContentLoader::loadBalance(easyOptions));
+    const auto& malformed = diagnostics.diagnostics().back();
+    CHECK(malformed.message.contains("chess_talents.yaml"));
+    CHECK_FALSE(malformed.message.contains("找不到檔案"));
+    CHECK(malformed.message.contains("line"));
 }
 
 TEST_CASE("ChessContentLoader file lists separate early choice files from full catalog and use chess_maps.bin",

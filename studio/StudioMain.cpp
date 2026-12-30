@@ -23,7 +23,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 #include <boost/scope/scope_exit.hpp>
-#include <yaml-cpp/yaml.h>
+#include "YamlFile.h"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -128,7 +128,8 @@ void restore(const YAML::Node& job)
         error = host.prepareRestore(checkpoint, game);
         if (error != ChessCheckpointError::None) throw std::runtime_error(std::string(chessCheckpointErrorDescription(error)));
     }
-    if (!Save::getInstance()->prepareChessMode()) throw std::runtime_error("Missing submap data");
+    std::string detail;
+    if (!Save::getInstance()->prepareChessMode(detail)) throw std::runtime_error(detail);
     host.commitRestore(std::move(game));
 }
 
@@ -426,8 +427,7 @@ int main(int argc, char** argv)
             throw std::runtime_error("Use python -m tools studio capture to run this host");
         auto pipe = framePipe();
         if (!pipe) throw std::runtime_error("Cannot open frame stream");
-        std::ifstream config("job.json");
-        Recorder take(YAML::Load(config), pipe.get());
+        Recorder take(KysChess::loadYamlFile("job.json"), pipe.get());
         GameUtil::PATH() = take.job["data"].as<std::string>() + "/";
         GameUtil::saveDirectoryOverride = "save/";
         SDL_SetMainReady();

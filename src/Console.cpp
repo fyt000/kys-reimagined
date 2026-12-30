@@ -10,7 +10,7 @@
 #include "Save.h"
 #include "TextureManager.h"
 #include <boost/algorithm/string/trim.hpp>
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -69,7 +69,7 @@ bool loadStandaloneTeam(
     YAML::Node config;
     try
     {
-        config = YAML::LoadFile(path);
+        config = KysChess::loadYamlFile(KysChess::pathFromUtf8(path));
     }
     catch (const YAML::Exception& error)
     {

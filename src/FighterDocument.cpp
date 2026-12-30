@@ -1,6 +1,6 @@
 #include "FighterDocument.h"
 
-#include <yaml-cpp/yaml.h>
+#include "YamlFile.h"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -33,7 +33,7 @@ std::string pairText(UiPoint p)
 
 std::map<int, int> readFighterAliases(const std::filesystem::path& catalog)
 {
-    return YAML::Load(readSource(catalog))["aliases"].as<std::map<int, int>>();
+    return loadYamlFile(catalog)["aliases"].as<std::map<int, int>>();
 }
 
 bool FighterMarks::valid() const

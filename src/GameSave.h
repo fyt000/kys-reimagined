@@ -4,6 +4,7 @@
 #include "UiTask.h"
 
 #include <cstdint>
+#include <string>
 
 class UiFlow;
 namespace ScenePreloader { class LoadQueue; }
@@ -14,8 +15,13 @@ struct ChessContentRoots;
 struct ChessSaveSlotData;
 }
 
+inline std::string contentLoadError(const std::string& title, const std::string& detail)
+{
+    return detail.empty() ? title : title + "\n\n" + detail;
+}
+
 void enqueueGameRules(ScenePreloader::LoadQueue& loads, const KysChess::ChessContentRoots& roots,
-    KysChess::Difficulty difficulty);
+    KysChess::Difficulty difficulty, std::string& detail);
 
 [[nodiscard]] UiTask<bool> loadGame(UiFlow& ui, int slot, bool includeRecovery = false);
 KysChess::ChessSaveSlotData captureGame(UiFlow& ui);

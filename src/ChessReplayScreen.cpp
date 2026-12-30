@@ -16,6 +16,7 @@
 #include "ChessSelectionScreen.h"
 #include "GameSave.h"
 #include "GameUtil.h"
+#include "Utf8Path.h"
 #include "Save.h"
 #include "SubScene.h"
 #include "SystemSettings.h"
@@ -880,9 +881,10 @@ UiTask<> Viewer::takeover(UiFlow ui, bool reconsider)
     if (!co_await confirmChessAction(ui, {.title = std::format("結束重播，從第 {} 步後接手？", k),
         .accept = "結束重播並接手", .description = description})) co_return;
     const auto snapshot = ChessSessionCheckpoint::capture(session, 0);
-    if (!ChessModHook::resumeVerifiedReplay(snapshot, *Save::getInstance()))
+    std::string detail;
+    if (!ChessModHook::resumeVerifiedReplay(snapshot, *Save::getInstance(), detail))
     {
-        co_await showChessMessage(ui, "無法接手此步，請選擇其他位置。");
+        co_await showChessMessage(ui, contentLoadError("無法接手此步", detail), 20);
         co_return;
     }
     complete(true);
@@ -927,14 +929,15 @@ UiTask<bool> watchChessReplay(UiFlow& ui, ParsedChessSavePayload source, bool au
         co_await showChessMessage(ui, "存檔難度無效。");
         co_return false;
     }
-    const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
+    const auto roots = chessContentRootsForDataRoot(KysChess::pathFromUtf8(GameUtil::PATH()));
     ScenePreloader::LoadQueue loads;
     loads.addFiles("場景資料", {ChessContentLoader::subMapFile(roots)});
-    enqueueGameRules(loads, roots, *difficulty);
+    std::string detail;
+    enqueueGameRules(loads, roots, *difficulty, detail);
     co_await ScenePreloader::finishLoading(ui, loads, "正在讀取重播…");
     if (!host.hasContentFor(*difficulty))
     {
-        co_await showChessMessage(ui, "重播規則載入失敗。");
+        co_await showChessMessage(ui, contentLoadError("重播規則載入失敗", detail), 20);
         co_return false;
     }
     ChessReplayTimeline timeline(host.contentFor(*difficulty), std::move(source.checkpoint));

@@ -2,7 +2,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <array>
 #include <format>
@@ -71,21 +71,21 @@ bool parseBattlePieceNode(
 }
 
 bool loadBalanceConfig(
-    const std::string& path,
-    const std::string& challengePath,
+    const std::filesystem::path& path,
+    const std::filesystem::path& challengePath,
     const ChessTextConverter&,
     const ChessDiagnosticSink& diagnostics,
     BalanceConfig& out)
 {
     YAML::Node root;
-    try { root = YAML::LoadFile(path); }
+    try { root = loadYamlFile(path); }
     catch (const YAML::Exception& e)
     {
         emitChessDiagnostic(
             diagnostics,
             ChessDiagnosticSeverity::Error,
             "平衡配置",
-            std::format("無法讀取檔案 {}: {}", path, e.what()));
+            yamlFileError(path, e));
         return false;
     }
 
@@ -103,8 +103,15 @@ bool loadBalanceConfig(
         else if (node.IsSequence()) for (const auto& entry : node) self(self, entry);
     };
     validateKeys(validateKeys, root);
-    const auto talentPath = std::filesystem::path(path).parent_path() / "chess_talents.yaml";
-    const auto catalogRoot = YAML::LoadFile(talentPath.string());
+    const auto talentPath = path.parent_path() / "chess_talents.yaml";
+    YAML::Node catalogRoot;
+    try { catalogRoot = loadYamlFile(talentPath); }
+    catch (const YAML::Exception& ex)
+    {
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋手天賦",
+            yamlFileError(talentPath, ex));
+        return false;
+    }
     if (!catalogRoot.IsMap() || catalogRoot.size() != 1)
         throw std::runtime_error("天賦配置根節點只允許棋手天賦");
     const auto catalog = catalogRoot["棋手天賦"];
@@ -372,7 +379,7 @@ bool loadBalanceConfig(
     }
 
     try {
-        auto ch = YAML::LoadFile(challengePath);
+        auto ch = loadYamlFile(challengePath);
         if (ch["遠征挑戰"])
         {
             std::set<std::string> challengeNames;
@@ -455,7 +462,7 @@ bool loadBalanceConfig(
             diagnostics,
             ChessDiagnosticSeverity::Error,
             "遠征挑戰配置",
-            std::format("無法讀取檔案 {}: {}", challengePath, ex.what()));
+            yamlFileError(challengePath, ex));
         return false;
     }
 

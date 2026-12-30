@@ -142,7 +142,7 @@ bool ChessModHook::isCheckpointReadable(
 
 bool ChessModHook::importCheckpoint(
     const ChessSessionCheckpoint& checkpoint,
-    ::Save& save)
+    ::Save& save, std::string& detail)
 {
     std::string validationError;
     if (!isGuiSaveCheckpointReadable(checkpoint, validationError))
@@ -151,16 +151,16 @@ bool ChessModHook::importCheckpoint(
         return false;
     }
 
-    return restoreCheckpoint(checkpoint, save);
+    return restoreCheckpoint(checkpoint, save, detail);
 }
 
-bool ChessModHook::resumeVerifiedReplay(const ChessSessionCheckpoint& checkpoint, ::Save& save)
+bool ChessModHook::resumeVerifiedReplay(const ChessSessionCheckpoint& checkpoint, ::Save& save, std::string& detail)
 {
     assert(checkpoint.state.phase != ChessSessionPhase::BattleResolution && checkpoint.state.phase != ChessSessionPhase::Complete);
-    return restoreCheckpoint(checkpoint, save);
+    return restoreCheckpoint(checkpoint, save, detail);
 }
 
-bool ChessModHook::restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save)
+bool ChessModHook::restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save, std::string& detail)
 {
     ChessCheckpointError error;
     std::unique_ptr<ChessGameSession> replacement;
@@ -175,16 +175,13 @@ bool ChessModHook::restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, :
                 chessCheckpointErrorDescription(error));
             return false;
         }
-        if (!save.prepareChessMode())
-        {
-            LOG("[存檔讀取] 載入共用遊戲資料失敗\n");
-            return false;
-        }
+        if (!save.prepareChessMode(detail)) return false;
         host.commitRestore(std::move(replacement));
         needIntro_ = false;
     }
     catch (const std::exception& exception)
     {
+        detail = exception.what();
         LOG("讀取自走棋存檔失敗：{}\n", exception.what());
         return false;
     }

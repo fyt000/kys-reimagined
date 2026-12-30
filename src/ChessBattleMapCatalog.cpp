@@ -6,7 +6,7 @@
 #include "ChessMapGrid.h"
 #include "ChessSessionTypes.h"
 #include "Utf8Path.h"
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <algorithm>
 #include <array>
@@ -217,7 +217,7 @@ void validateLoadedCatalog(ChessGameContentData& data)
 
 YAML::Node loadList(const std::filesystem::path& path, const char* key)
 {
-    const auto root = YAML::LoadFile(pathToUtf8(path));
+    const auto root = loadYamlFile(path);
     const auto list = root[key];
     if (!list.IsSequence() || list.size() == 0)
         throw YAML::Exception(root.Mark(), std::format("缺少「{}」資料", key));

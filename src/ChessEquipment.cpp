@@ -1,6 +1,6 @@
 #include "ChessEquipment.h"
 #include "ChessGameplayEffect.h"
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 #include <algorithm>
 #include <format>
 
@@ -120,7 +120,7 @@ bool appendSynergyDef(
 }    // namespace
 
 bool loadChessEquipment(
-    const std::string& path,
+    const std::filesystem::path& path,
     const ChessTextConverter& toTraditional,
     const ChessDiagnosticSink& diagnostics,
     std::vector<EquipmentDef>& equipment,
@@ -131,11 +131,11 @@ bool loadChessEquipment(
     YAML::Node config;
     try
     {
-        config = YAML::LoadFile(path);
+        config = loadYamlFile(path);
     }
     catch (const YAML::Exception& ex)
     {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "裝備配置", std::format("無法讀取檔案 {}: {}", path, ex.what()));
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "裝備配置", yamlFileError(path, ex));
         return false;
     }
 

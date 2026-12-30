@@ -4,6 +4,7 @@
 #include "ChessSaveFile.h"
 #include "ChessSessionCheckpoint.h"
 #include "GameUtil.h"
+#include "Utf8Path.h"
 #include "FileUtil.h"
 #include "SubMapData.h"
 
@@ -63,11 +64,12 @@ bool Save::checkSaveFileExist(int num)
     return !SavePersistence::slotJsonLoadFilename(num).empty();
 }
 
-bool Save::prepareChessMode()
+bool Save::prepareChessMode(std::string& detail)
 {
-    auto loaded = loadSubMapData(GameUtil::PATH());
+    auto loaded = loadSubMapData(KysChess::pathFromUtf8(GameUtil::PATH()));
     if (!loaded)
     {
+        detail = loaded.error();
         LOG("讀取場景資料失敗：{}\n", loaded.error());
         return false;
     }
@@ -116,10 +118,10 @@ std::optional<KysChess::ParsedChessSavePayload> Save::readSlot(int num)
     return KysChess::ParsedChessSavePayload{std::move(*checkpoint), std::move(slotData.scene)};
 }
 
-bool Save::restoreSlot(KysChess::ParsedChessSavePayload&& slot)
+bool Save::restoreSlot(KysChess::ParsedChessSavePayload&& slot, std::string& detail)
 {
     assert(slot.scene);
-    if (!KysChess::ChessModHook::importCheckpoint(slot.checkpoint, *this)) return false;
+    if (!KysChess::ChessModHook::importCheckpoint(slot.checkpoint, *this, detail)) return false;
     scene = std::move(*slot.scene);
     KysChess::normalizeChessHubState(scene);
 

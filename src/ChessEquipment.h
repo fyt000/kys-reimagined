@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_CHESS_EQUIPMENT_H
 #define KYS_SRC_CHESS_EQUIPMENT_H
 
+#include <filesystem>
 #include "ChessBattleEffectTypes.h"
 #include "ChessDiagnostics.h"
 #include "ChessNonBattleRules.h"
@@ -51,7 +52,7 @@ struct EquipmentSynergyDef
 };
 
 bool loadChessEquipment(
-    const std::string& path,
+    const std::filesystem::path& path,
     const ChessTextConverter& toTraditional,
     const ChessDiagnosticSink& diagnostics,
     std::vector<EquipmentDef>& equipment,

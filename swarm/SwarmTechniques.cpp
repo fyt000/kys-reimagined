@@ -1,7 +1,7 @@
 #include "SwarmTechniques.h"
 #include "battle/BattleContactSession.h"
 
-#include <yaml-cpp/yaml.h>
+#include "YamlFile.h"
 
 #include <algorithm>
 #include <fstream>
@@ -230,8 +230,13 @@ Techniques parseTechniques(const YAML::Node& root, const Catalog& catalog)
 
 Techniques loadTechniques(const std::filesystem::path& path, const Catalog& catalog)
 {
-    std::ifstream input(path);
-    if (!input) throw std::runtime_error("無法開啟 swarm_effects.yaml");
-    return parseTechniques(YAML::Load(input), catalog);
+    try
+    {
+        return parseTechniques(loadYamlFile(path), catalog);
+    }
+    catch (const YAML::Exception& error)
+    {
+        throw std::runtime_error(pathToUtf8(path) + "：" + error.what());
+    }
 }
 } // namespace KysChess::Swarm

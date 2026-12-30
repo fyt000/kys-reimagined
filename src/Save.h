@@ -20,11 +20,11 @@ public:
     KysChess::ChessSaveSceneState scene;
 
     static std::optional<KysChess::ParsedChessSavePayload> readSlot(int num);
-    bool restoreSlot(KysChess::ParsedChessSavePayload&& slot);
+    bool restoreSlot(KysChess::ParsedChessSavePayload&& slot, std::string& detail);
     static bool writeSlot(int num, const KysChess::ChessSaveSlotData& data);
     bool exportSlotJson(int num, std::string& payload);
     bool importSlotJson(int num, const std::string& payload);
-    bool prepareChessMode();
+    bool prepareChessMode(std::string& detail);
     bool prepareChessMode(SubMapInfo preloadedLeiguMap);
 
     const std::set<int>& chessFavorites() const

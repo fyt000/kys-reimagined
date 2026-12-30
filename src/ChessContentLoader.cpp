@@ -11,7 +11,7 @@
 #include "ChineseConverter.h"
 #include "GameVersion.h"
 #include "Utf8Path.h"
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +50,7 @@ bool loadStaticRoles(
 {
     try
     {
-        const auto root = YAML::LoadFile(pathToUtf8(rolesPath));
+        const auto root = loadYamlFile(rolesPath);
         const auto entries = root["角色列表"];
         if (!entries || !entries.IsSequence())
         {
@@ -139,7 +139,7 @@ bool loadStaticRoles(
             diagnostics,
             ChessDiagnosticSeverity::Error,
             "遊戲資料",
-            std::format("無法讀取角色設定檔 {}: {}", pathToUtf8(rolesPath), ex.what()));
+            yamlFileError(rolesPath, ex));
         return false;
     }
     return true;
@@ -152,7 +152,7 @@ bool loadStaticMagics(
 {
     try
     {
-        const auto root = YAML::LoadFile(pathToUtf8(magicsPath));
+        const auto root = loadYamlFile(magicsPath);
         const auto entries = root["武功列表"];
         if (!entries || !entries.IsSequence())
         {
@@ -261,7 +261,7 @@ bool loadStaticMagics(
             diagnostics,
             ChessDiagnosticSeverity::Error,
             "遊戲資料",
-            std::format("無法讀取武學設定檔 {}: {}", pathToUtf8(magicsPath), ex.what()));
+            yamlFileError(magicsPath, ex));
         return false;
     }
     return true;
@@ -274,7 +274,7 @@ bool loadStaticItems(
 {
     try
     {
-        const auto root = YAML::LoadFile(pathToUtf8(itemsPath));
+        const auto root = loadYamlFile(itemsPath);
         const auto entries = root["物品列表"];
         if (!entries || !entries.IsSequence())
         {
@@ -313,7 +313,7 @@ bool loadStaticItems(
             diagnostics,
             ChessDiagnosticSeverity::Error,
             "遊戲資料",
-            std::format("無法讀取物品設定檔 {}: {}", pathToUtf8(itemsPath), ex.what()));
+            yamlFileError(itemsPath, ex));
         return false;
     }
     return true;
@@ -372,7 +372,7 @@ bool loadPoolRoleIds(
     roleIds.clear();
     try
     {
-        const auto root = YAML::LoadFile(pathToUtf8(path));
+        const auto root = loadYamlFile(path);
         const auto roles = root["角色"];
         if (!roles || !roles.IsSequence())
         {
@@ -396,7 +396,7 @@ bool loadPoolRoleIds(
     }
     catch (const YAML::Exception& ex)
     {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池配置", std::format("無法讀取檔案 {}: {}", pathToUtf8(path), ex.what()));
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池配置", yamlFileError(path, ex));
         return false;
     }
     return true;
@@ -503,7 +503,7 @@ bool loadChessNpcRoles(
     };
     try
     {
-        const auto root = YAML::LoadFile(pathToUtf8(path));
+        const auto root = loadYamlFile(path);
         const auto entries = root["NPC角色"];
         if (!entries) return true;
         if (!entries.IsSequence()) return fail("「NPC角色」必須是列表");
@@ -556,7 +556,7 @@ bool loadChessNpcRoles(
     }
     catch (const YAML::Exception& ex)
     {
-        return fail(std::format("無法讀取 NPC角色配置 {}: {}", pathToUtf8(path), ex.what()));
+        return fail(yamlFileError(path, ex));
     }
     return true;
 }
@@ -596,7 +596,7 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
 {
     try
     {
-        const auto root = YAML::LoadFile(pathToUtf8(path));
+        const auto root = loadYamlFile(path);
         const auto read = [&]<typename T>(const char* group, const char* key, T& output, T minimum, T maximum) {
             const auto section = root[group];
             const auto value = section.IsMap() ? section[key] : YAML::Node{};
@@ -645,7 +645,7 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
     catch (const std::runtime_error& ex)
     {
         emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "攻擊形態",
-            std::format("無法讀取攻擊形態配置 {}: {}", pathToUtf8(path), ex.what()));
+            yamlFileError(path, ex));
         return std::nullopt;
     }
 }
@@ -660,8 +660,8 @@ std::optional<BalanceConfig> ChessContentLoader::loadBalance(const ChessContentL
         std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(options.difficulty));
     BalanceConfig balance;
     if (!loadBalanceConfig(
-            pathToUtf8(balancePath),
-            pathToUtf8(configRoot / "chess_challenge.yaml"),
+            balancePath,
+            configRoot / "chess_challenge.yaml",
             {},
             options.diagnostics,
             balance))
@@ -784,11 +784,11 @@ ChessContentPreparation::ChessContentPreparation(ChessContentLoadOptions options
             return true;
         },
         [this, convert] {
-            data_.combos = loadChessCombos(pathToUtf8(options_.configRoot / "chess_combos.yaml"), convert, options_.diagnostics);
+            data_.combos = loadChessCombos(options_.configRoot / "chess_combos.yaml", convert, options_.diagnostics);
             return !data_.combos.empty();
         },
         [this, convert] {
-            if (!loadChessEquipment(pathToUtf8(options_.configRoot / "chess_equipment.yaml"), convert, options_.diagnostics,
+            if (!loadChessEquipment(options_.configRoot / "chess_equipment.yaml", convert, options_.diagnostics,
                     data_.equipment, data_.equipmentSynergies)) return false;
             for (const auto& equipment : data_.equipment)
             {
@@ -808,9 +808,9 @@ ChessContentPreparation::ChessContentPreparation(ChessContentLoadOptions options
             }
             return true;
         },
-        [this] { return loadChessNeigong(pathToUtf8(options_.configRoot / "chess_neigong.yaml"), data_.items,
+        [this] { return loadChessNeigong(options_.configRoot / "chess_neigong.yaml", data_.items,
                   data_.magics, options_.diagnostics, data_.neigongConfig, data_.neigong); },
-        [this] { return loadMagicEffectsFile(pathToUtf8(options_.configRoot / "chess_magic_effects.yaml"),
+        [this] { return loadMagicEffectsFile(options_.configRoot / "chess_magic_effects.yaml",
                   data_.magicEffects, options_.diagnostics); },
         [this] { return ChessBattleMapCatalog::load(options_.configRoot, data_, options_.diagnostics); },
     };

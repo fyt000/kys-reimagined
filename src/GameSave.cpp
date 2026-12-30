@@ -5,6 +5,7 @@
 #include "ChessModHook.h"
 #include "ChessUiCommon.h"
 #include "GameUtil.h"
+#include "Utf8Path.h"
 #include "Save.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
@@ -12,13 +13,13 @@
 
 namespace
 {
-UiTask<void> prepareRules(KysChess::Difficulty difficulty, ScenePreloader::LoadQueue& loads)
+UiTask<void> prepareRules(KysChess::Difficulty difficulty, ScenePreloader::LoadQueue& loads, std::string& detail)
 {
     auto& host = KysChess::ChessApplicationSessionHost::instance();
     co_await UiLoop::current().nextDisplayFrame();
     try
     {
-        auto preparation = host.prepareContent(difficulty);
+        auto preparation = host.prepareContent(difficulty, detail);
         std::size_t completed{};
         for (const auto& step : preparation.steps())
         {
@@ -35,37 +36,39 @@ UiTask<void> prepareRules(KysChess::Difficulty difficulty, ScenePreloader::LoadQ
     }
     catch (const std::runtime_error& error)
     {
+        if (detail.empty()) detail = error.what();
         LOG("初始化棋局資料失敗：{}\n", error.what());
     }
 }
 }
 
 void enqueueGameRules(ScenePreloader::LoadQueue& loads, const KysChess::ChessContentRoots& roots,
-    KysChess::Difficulty difficulty)
+    KysChess::Difficulty difficulty, std::string& detail)
 {
     if (KysChess::ChessApplicationSessionHost::instance().hasContentFor(difficulty)) return;
     loads.addFiles("棋局資料", KysChess::ChessContentLoader::contentFiles(roots, difficulty));
-    loads.add("棋局規則", [difficulty](ScenePreloader::LoadQueue& queue) {
-        return prepareRules(difficulty, queue);
+    loads.add("棋局規則", [difficulty, &detail](ScenePreloader::LoadQueue& queue) {
+        return prepareRules(difficulty, queue, detail);
     });
 }
 
 namespace
 {
-UiTask<bool> restoreGame(UiFlow& ui, KysChess::ParsedChessSavePayload& data, [[maybe_unused]] int slot)
+UiTask<bool> restoreGame(UiFlow& ui, KysChess::ParsedChessSavePayload& data, [[maybe_unused]] int slot, std::string& detail)
 {
+    detail.clear();
     auto& host = KysChess::ChessApplicationSessionHost::instance();
     const auto difficulty = host.checkpointDifficulty(data.checkpoint);
     if (!difficulty) co_return false;
 #ifdef __EMSCRIPTEN__
     EM_ASM({ Module.kysSaves.remember(UTF8ToString($0)); }, Save::getInstance()->getFilename(slot).c_str());
 #endif
-    const auto roots = KysChess::chessContentRootsForDataRoot(GameUtil::PATH());
+    const auto roots = KysChess::chessContentRootsForDataRoot(KysChess::pathFromUtf8(GameUtil::PATH()));
     ScenePreloader::LoadQueue loads;
     loads.addFiles("場景資料", {KysChess::ChessContentLoader::subMapFile(roots)});
-    enqueueGameRules(loads, roots, *difficulty);
+    enqueueGameRules(loads, roots, *difficulty, detail);
     co_await ScenePreloader::finishLoading(ui, loads, "正在讀取存檔…");
-    co_return host.hasContentFor(*difficulty) && Save::getInstance()->restoreSlot(std::move(data));
+    co_return host.hasContentFor(*difficulty) && Save::getInstance()->restoreSlot(std::move(data), detail);
 }
 }
 
@@ -85,11 +88,12 @@ UiTask<bool> loadGame(UiFlow& ui, int slot, bool includeRecovery)
             std::swap(slot, other);
         }
     }
-    bool loaded = data && (co_await restoreGame(ui, *data, slot));
-    if (!loaded && fallback) loaded = co_await restoreGame(ui, *fallback, other);
+    std::string detail;
+    bool loaded = data && (co_await restoreGame(ui, *data, slot, detail));
+    if (!loaded && fallback) loaded = co_await restoreGame(ui, *fallback, other, detail);
     if (!loaded)
     {
-        co_await KysChess::showChessMessage(ui, "存檔讀取失敗！");
+        co_await KysChess::showChessMessage(ui, contentLoadError("存檔讀取失敗", detail), 20);
         co_return false;
     }
     if (auto* location = ui.location())

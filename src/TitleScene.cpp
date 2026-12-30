@@ -14,6 +14,7 @@
 #include "Font.h"
 #include "GameSave.h"
 #include "GameUtil.h"
+#include "Utf8Path.h"
 #include "VisualRandom.h"
 #include "Save.h"
 #include "ScenePreloader.h"
@@ -181,7 +182,7 @@ struct NewGameWarmup
     };
 
     NewGameWarmup()
-        : roots(KysChess::chessContentRootsForDataRoot(GameUtil::PATH()))
+        : roots(KysChess::chessContentRootsForDataRoot(KysChess::pathFromUtf8(GameUtil::PATH())))
         , subMapPath(KysChess::ChessContentLoader::subMapFile(roots))
     {
         for (const auto& path : KysChess::ChessContentLoader::commonPrefetchFiles(roots))
@@ -206,7 +207,7 @@ struct NewGameWarmup
             readiness = GameUtil::prepareAssetFile(subMapPath);
         }
         if (readiness != AssetReadiness::Ready) co_return;
-        auto loaded = loadSubMapData(GameUtil::PATH());
+        auto loaded = loadSubMapData(KysChess::pathFromUtf8(GameUtil::PATH()));
         if (!loaded) co_return;
         leiguMap = std::move(*loaded);
         SubScene::enqueueOpeningCourtyardPreload(loads, prefetch, *leiguMap);
@@ -299,15 +300,16 @@ struct NewGameWarmup
                     KysChess::ChessContentLoader::balanceConfigFiles(roots, difficulty));
                 co_await ScenePreloader::finishLoading(ui, balanceLoads, "正在載入棋手天賦…");
             }
-            const auto balance = KysChess::ChessApplicationSessionHost::instance().balanceFor(difficulty);
+            std::string detail;
+            const auto balance = KysChess::ChessApplicationSessionHost::instance().balanceFor(difficulty, detail);
             if (!balance)
             {
-                co_await KysChess::showChessMessage(ui, "錯誤\n\n初始化棋局資料失敗");
+                co_await KysChess::showChessMessage(ui, contentLoadError("初始化棋局資料失敗", detail), 20);
                 dismissed.notify();
                 co_return std::nullopt;
             }
             ScenePreloader::LoadQueue rules;
-            enqueueGameRules(rules, roots, difficulty);
+            enqueueGameRules(rules, roots, difficulty, detail);
 
             // Confirmation waits for this same producer. Only going back cancels it.
             UiSignal back;
@@ -338,7 +340,7 @@ struct NewGameWarmup
             if (selected < 0) continue;
             if (!KysChess::ChessApplicationSessionHost::instance().hasContentFor(difficulty))
             {
-                co_await KysChess::showChessMessage(ui, "錯誤\n\n初始化棋局資料失敗");
+                co_await KysChess::showChessMessage(ui, contentLoadError("初始化棋局資料失敗", detail), 20);
                 dismissed.notify();
                 co_return std::nullopt;
             }
@@ -407,6 +409,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
     if (action == Action::NewGame)
     {
         // Difficulty selection before entering the game
+        std::string detail;
         bool prepared{ };
         {
             NewGameWarmup warmup;
@@ -415,7 +418,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
             const auto [difficulty, talent] = *selection;
             prepared = warmup.leiguMap
                 ? Save::getInstance()->prepareChessMode(std::move(*warmup.leiguMap))
-                : Save::getInstance()->prepareChessMode();
+                : Save::getInstance()->prepareChessMode(detail);
             if (prepared)
             {
                 try
@@ -425,13 +428,14 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
                 catch (const std::runtime_error& error)
                 {
                     LOG("初始化棋局資料失敗：{}\n", error.what());
+                    detail = error.what();
                     prepared = false;
                 }
             }
         }
         if (!prepared)
         {
-            co_await KysChess::showChessMessage(ui, "錯誤\n\n初始化棋局資料失敗");
+            co_await KysChess::showChessMessage(ui, contentLoadError("初始化棋局資料失敗", detail), 20);
             co_return;
         }
         co_await playGame(ui);

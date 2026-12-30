@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_CHESS_BALANCE_H
 #define KYS_SRC_CHESS_BALANCE_H
 
+#include <filesystem>
 #include "ChessDiagnostics.h"
 #include "ChessBattleTerms.h"
 #include "ChessTalent.h"
@@ -467,8 +468,8 @@ bool parseBattlePieceNode(
     const std::string& context,
     const ChessDiagnosticSink& diagnostics = { });
 bool loadBalanceConfig(
-    const std::string& balancePath,
-    const std::string& challengePath,
+    const std::filesystem::path& balancePath,
+    const std::filesystem::path& challengePath,
     const ChessTextConverter& toTraditional,
     const ChessDiagnosticSink& diagnostics,
     BalanceConfig& out);

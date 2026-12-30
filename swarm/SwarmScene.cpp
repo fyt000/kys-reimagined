@@ -1116,12 +1116,12 @@ UiTask<> run(UiFlow& ui)
     {
         ScenePreloader::LoadQueue menu;
         menu.useCompactBattleArt();
-        const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
-        enqueueGameRules(menu, roots, difficulty);
+        const auto roots = chessContentRootsForDataRoot(pathFromUtf8(GameUtil::PATH()));
+        enqueueGameRules(menu, roots, difficulty, trouble);
         menu.add("群俠圖錄", [&](ScenePreloader::LoadQueue& loads) -> UiTask<> {
             if (!host.hasContentFor(difficulty))
             {
-                trouble = "無法載入群俠與武學資料。";
+                trouble = contentLoadError("無法載入群俠與武學資料。", trouble);
                 co_return;
             }
             try

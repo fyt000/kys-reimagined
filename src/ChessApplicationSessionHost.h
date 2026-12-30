@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include "ChessSessionTypes.h"
 
 namespace KysChess
@@ -23,10 +24,10 @@ public:
     static ChessApplicationSessionHost& instance();
     ChessGameSession& session();
     void reset(Difficulty difficulty, std::optional<ChessTalentId> talent = std::nullopt);
-    ChessContentPreparation prepareContent(Difficulty difficulty) const;
+    ChessContentPreparation prepareContent(Difficulty difficulty, std::string& detail) const;
     void cacheContent(ChessGameContent content);
     bool hasContentFor(Difficulty difficulty) const;
-    std::shared_ptr<const BalanceConfig> balanceFor(Difficulty difficulty);
+    std::shared_ptr<const BalanceConfig> balanceFor(Difficulty difficulty, std::string& detail);
     std::shared_ptr<const ChessGameContent> contentFor(Difficulty difficulty);
     static std::optional<Difficulty> checkpointDifficulty(const ChessSessionCheckpoint& checkpoint);
     ChessCheckpointError prepareRestore(

@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_CHESS_NEIGONG_H
 #define KYS_SRC_CHESS_NEIGONG_H
 
+#include <filesystem>
 #include "ChessBattleEffectTypes.h"
 #include "ChessDiagnostics.h"
 
@@ -33,7 +34,7 @@ struct NeigongConfig
 };
 
 bool loadChessNeigong(
-    const std::string& path,
+    const std::filesystem::path& path,
     const std::map<int, ChessItemDefinition>& items,
     const std::map<int, ChessMagicDefinition>& magics,
     const ChessDiagnosticSink& diagnostics,

@@ -3,7 +3,7 @@
 #include "ChessContentLoader.h"
 #include "ChessMapGrid.h"
 #include "Utf8Path.h"
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <limits>
 #include <set>
@@ -42,7 +42,7 @@ std::expected<SubMapInfo, std::string> loadSubMapData(const std::filesystem::pat
     const auto configPath = KysChess::chessContentRootsForDataRoot(dataRoot).configRoot / "chess_submaps.yaml";
     try
     {
-        const auto root = YAML::LoadFile(KysChess::pathToUtf8(configPath));
+        const auto root = KysChess::loadYamlFile(configPath);
         const auto entries = root["場景列表"];
         if (!entries.IsSequence() || entries.size() != 1)
             return std::unexpected("場景列表應只包含擂鼓山");
@@ -93,6 +93,6 @@ std::expected<SubMapInfo, std::string> loadSubMapData(const std::filesystem::pat
     }
     catch (const YAML::Exception& ex)
     {
-        return std::unexpected(std::string("讀取場景設定檔失敗：") + ex.what());
+        return std::unexpected(KysChess::yamlFileError(configPath, ex));
     }
 }

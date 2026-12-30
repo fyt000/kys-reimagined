@@ -7,7 +7,7 @@
 #include "ChessSessionTypes.h"
 #include "battle/ChessComboResolver.h"
 
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <algorithm>
 #include <cassert>
@@ -153,15 +153,15 @@ std::string formatChessComboProgressCount(const ChessComboProgress& progress)
 }
 
 std::vector<ComboDef> loadChessCombos(
-    const std::string& path,
+    const std::filesystem::path& path,
     const ChessTextConverter& toTraditional,
     const ChessDiagnosticSink& diagnostics)
 {
     YAML::Node root;
-    try { root = YAML::LoadFile(path); }
+    try { root = loadYamlFile(path); }
     catch (const YAML::Exception& e)
     {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "羈絆配置", std::format("無法讀取檔案 {}: {}", path, e.what()));
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "羈絆配置", yamlFileError(path, e));
         return {};
     }
 

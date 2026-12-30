@@ -4,7 +4,7 @@
 
 #include "ChessGameplayEffect.h"
 #include "ChessGameContent.h"
-#include "yaml-cpp/yaml.h"
+#include "YamlFile.h"
 
 #include <algorithm>
 #include <format>
@@ -13,7 +13,7 @@ namespace KysChess
 {
 
 bool loadChessNeigong(
-    const std::string& path,
+    const std::filesystem::path& path,
     const std::map<int, ChessItemDefinition>& items,
     const std::map<int, ChessMagicDefinition>& magics,
     const ChessDiagnosticSink& diagnostics,
@@ -26,11 +26,11 @@ bool loadChessNeigong(
     YAML::Node ng;
     try
     {
-        ng = YAML::LoadFile(path);
+        ng = loadYamlFile(path);
     }
     catch (const YAML::Exception& ex)
     {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "內功配置", std::format("無法讀取檔案 {}: {}", path, ex.what()));
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "內功配置", yamlFileError(path, ex));
         return false;
     }
     if (!ng["選擇數量"] || !ng["層級分配"] || !ng["效果"])

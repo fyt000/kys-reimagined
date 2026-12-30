@@ -41,10 +41,10 @@ public:
     static bool isCheckpointReadable(
         const ChessSessionCheckpoint& checkpoint,
         std::string& error);
-    static bool importCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save);
-    static bool resumeVerifiedReplay(const ChessSessionCheckpoint& checkpoint, ::Save& save);
+    static bool importCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save, std::string& detail);
+    static bool resumeVerifiedReplay(const ChessSessionCheckpoint& checkpoint, ::Save& save, std::string& detail);
 private:
-    static bool restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save);
+    static bool restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save, std::string& detail);
 };
 
 }    // namespace KysChess

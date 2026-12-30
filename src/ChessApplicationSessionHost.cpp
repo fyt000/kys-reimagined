@@ -3,6 +3,7 @@
 #include "ChessContentLoader.h"
 #include "ChessGameSession.h"
 #include "GameUtil.h"
+#include "Utf8Path.h"
 #include "ChessSessionCheckpoint.h"
 
 #include <chrono>
@@ -36,22 +37,24 @@ std::size_t difficultyIndex(Difficulty difficulty)
     throw std::invalid_argument("難度識別碼無效");
 }
 
-ChessContentLoadOptions applicationLoadOptions(Difficulty difficulty)
+ChessContentLoadOptions applicationLoadOptions(Difficulty difficulty, std::string& detail)
 {
-    const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
+    const auto roots = chessContentRootsForDataRoot(KysChess::pathFromUtf8(GameUtil::PATH()));
     ChessContentLoadOptions options;
     options.dataRoot = roots.dataRoot;
     options.configRoot = roots.configRoot;
     options.difficulty = difficulty;
-    options.diagnostics = [](const ChessDiagnostic& diagnostic) {
+    options.diagnostics = [&detail](const ChessDiagnostic& diagnostic) {
+        if (diagnostic.severity == ChessDiagnosticSeverity::Error && detail.empty())
+            detail = "【" + diagnostic.source + "】" + diagnostic.message;
         LOG("[{}] {}\n", diagnostic.source, diagnostic.message);
     };
     return options;
 }
 
-std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficulty)
+std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficulty, std::string& detail)
 {
-    auto balance = ChessContentLoader::loadBalance(applicationLoadOptions(difficulty));
+    auto balance = ChessContentLoader::loadBalance(applicationLoadOptions(difficulty, detail));
     if (!balance)
     {
         return nullptr;
@@ -128,9 +131,9 @@ void ChessApplicationSessionHost::commitRestore(
     }
 }
 
-ChessContentPreparation ChessApplicationSessionHost::prepareContent(Difficulty difficulty) const
+ChessContentPreparation ChessApplicationSessionHost::prepareContent(Difficulty difficulty, std::string& detail) const
 {
-    auto options = applicationLoadOptions(difficulty);
+    auto options = applicationLoadOptions(difficulty, detail);
     options.preloadedBalance = balanceByDifficulty_[difficultyIndex(difficulty)];
     return ChessContentPreparation(std::move(options));
 }
@@ -147,7 +150,7 @@ bool ChessApplicationSessionHost::hasContentFor(Difficulty difficulty) const
     return contentByDifficulty_[difficultyIndex(difficulty)] != nullptr;
 }
 
-std::shared_ptr<const BalanceConfig> ChessApplicationSessionHost::balanceFor(Difficulty difficulty)
+std::shared_ptr<const BalanceConfig> ChessApplicationSessionHost::balanceFor(Difficulty difficulty, std::string& detail)
 {
     const auto index = difficultyIndex(difficulty);
     if (const auto& content = contentByDifficulty_[index])
@@ -157,7 +160,7 @@ std::shared_ptr<const BalanceConfig> ChessApplicationSessionHost::balanceFor(Dif
     auto& balance = balanceByDifficulty_[index];
     if (!balance)
     {
-        balance = loadApplicationBalance(difficulty);
+        balance = loadApplicationBalance(difficulty, detail);
     }
     return balance;
 }
@@ -169,10 +172,11 @@ std::shared_ptr<const ChessGameContent> ChessApplicationSessionHost::contentFor(
     auto& content = contentByDifficulty_[index];
     if (!content)
     {
-        auto options = applicationLoadOptions(difficulty);
+        std::string detail;
+        auto options = applicationLoadOptions(difficulty, detail);
         options.preloadedBalance = balanceByDifficulty_[index];
         auto loaded = ChessContentLoader::load(options);
-        if (!loaded) throw std::runtime_error("無法載入自走棋規則內容");
+        if (!loaded) throw std::runtime_error(detail.empty() ? "無法載入自走棋規則內容" : detail);
         cacheContent(std::move(*loaded));
     }
     return content;

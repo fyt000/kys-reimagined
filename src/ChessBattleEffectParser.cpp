@@ -1,5 +1,5 @@
 #include "ChessBattleEffectParser.h"
-#include <yaml-cpp/yaml.h>
+#include "YamlFile.h"
 
 #include <format>
 #include <set>
@@ -75,18 +75,18 @@ bool parseMagicEffects(const YAML::Node& root, std::vector<ChessMagicEffectDefin
     return true;
 }
 
-bool loadMagicEffectsFile(const std::string& path, std::vector<ChessMagicEffectDefinition>& out,
+bool loadMagicEffectsFile(const std::filesystem::path& path, std::vector<ChessMagicEffectDefinition>& out,
                           const ChessDiagnosticSink& diagnostics)
 {
     try
     {
-        return parseMagicEffects(YAML::LoadFile(path), out, path, diagnostics);
+        return parseMagicEffects(loadYamlFile(path), out, pathToUtf8(path), diagnostics);
     } catch (const YAML::Exception& ex)
     {
         emitChessDiagnostic(diagnostics,
                             ChessDiagnosticSeverity::Error,
                             "武功效果",
-                            std::format("讀取「{}」失敗：{}", path, ex.what()));
+                            yamlFileError(path, ex));
         return false;
     }
 }
