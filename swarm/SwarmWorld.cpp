@@ -1,5 +1,7 @@
 #include "SwarmWorld.h"
 
+#include "BiomeKit.h"
+
 #include <algorithm>
 #include <cassert>
 #include <limits>
@@ -81,7 +83,7 @@ bool Room::wall(int x, int y) const
 
 int Room::ports(int x, int y) const
 {
-    return int(wall(x,y-1)) | (int(wall(x+1,y)) << 1) | (int(wall(x,y+1)) << 2) | (int(wall(x-1,y)) << 3);
+    return biomeKitPorts(x, y, [&](int u, int v) { return wall(u, v); });
 }
 
 Surface Room::floor() const

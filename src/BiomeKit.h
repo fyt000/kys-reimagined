@@ -23,6 +23,17 @@ inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v5";
 inline constexpr int kFullMapEarthCanvasWidth = 64 * 36 * 2;
 inline constexpr int kFullMapEarthCanvasHeight = 64 * 18 * 2;
 
+// Sprite variants and classic wall lighting use the same NESW connections.
+inline std::uint8_t biomeKitPorts(int x, int y, auto connected)
+{
+    std::uint8_t ports{};
+    if (connected(x, y - 1)) ports |= 1;
+    if (connected(x + 1, y)) ports |= 2;
+    if (connected(x, y + 1)) ports |= 4;
+    if (connected(x - 1, y)) ports |= 8;
+    return ports;
+}
+
 bool supportsFullMapEarthCanvas(int maxTextureSize, bool legacyBrowser);
 bool isBiomeKitTextureGroup(std::string_view group);
 bool validateBiomeKitSchemaContent(std::string_view content);

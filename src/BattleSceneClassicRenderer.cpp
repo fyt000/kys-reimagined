@@ -280,11 +280,9 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                     auto& building = classic_buildings_.back();
                     if (building.structuralWall && !BattleSceneRenderMath::isBiomeKitCaveRock(cell))
                     {
-                        auto wallAt = [&](int u, int v) {
+                        building.wallPorts = KysChess::biomeKitPorts(x, y, [&](int u, int v) {
                             return !ctx.battleMap.isOutLine(u, v) && BattleSceneRenderMath::isStructuralWall(kitPlan.at(u, v));
-                        };
-                        building.leftWallStep = wallAt(x, y + 1) ? 1 : wallAt(x - 1, y) ? -1 : 0;
-                        building.rightWallStep = wallAt(x + 1, y) ? 1 : wallAt(x, y - 1) ? -1 : 0;
+                        });
                     }
                     if (BattleSceneRenderMath::isBiomeKitCaveRock(cell) && ref.pack == KysChess::BiomeKitPack::MountainCave)
                     {
@@ -789,18 +787,9 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         if (d.basalt) d.color = {255, 255, 255, 255};
         if (rock && ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring)
             d.color = KysChess::BattleAtmosphere::springReflection(d.color, d.p, kitPlan.caveChambers, atmosphereTimeSec);
-        float leftShade = 1.f, rightShade = 1.f;
+        BattleWallShading shading{.tileWidth = TILE_W};
         if (fogActive && d.structuralWall && !rock)
-        {
-            // Both sides of a join use the mean of the same two visibility samples.
-            const auto shade = [&](Pointf p) { return fog.spriteLight(p, {255, 255, 255, 255}).r / 255.f; };
-            const float center = shade(d.p);
-            auto edgeShade = [&](float dx, int step) {
-                return step ? .5f * (center + shade(d.p + Pointf{dx, float(step * TILE_W)})) : center;
-            };
-            leftShade = edgeShade(-TILE_W, d.leftWallStep);
-            rightShade = edgeShade(TILE_W, d.rightWallStep);
-        }
+            shading.applyFog(fog, d.p, d.wallPorts, TILE_W);
         else if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog.spriteLight(d.p, d.color);
         if (!d.emissive && !d.white && !d.selfLit)
@@ -828,7 +817,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 {float(scalex), float(zoomY)}, 0);
             renderPosition = {int(std::round(anchored.x)), int(std::round(anchored.y))};
         }
-        std::span<const WallFade> nearby;
+        shading.anchorX = float(renderPosition.x);
         if (d.unitId >= 0 && !d.white && ctx.sceneUnits.requireRuntimeUnit(d.unitId).alive
             && d.tex->shadowFootprint().valid)
         {
@@ -858,7 +847,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                     opacity = std::min(opacity, BattleSceneRenderMath::classicWallOpacity(torsos, wall, d.tex->kitSolidRows()));
                 d.alpha = d.color.a = capTint.a = static_cast<uint8_t>(255 * opacity);
             }
-            else nearby = fighters.forWall(wall, d.p, TILE_W);
+            else shading.contacts = fighters.forWall(wall, d.p, TILE_W);
         }
         if (rock && (d.curve.curved || (d.caveMask & 6) != 6))
         {
@@ -897,13 +886,12 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             }
             auto tint = rock ? capTint : d.color;
             tint.a = d.alpha;
-            batch_.sprite(rawTex, src, {left, top, right - left, bottom - top}, tint, false,
-                {nearby, float(renderPosition.x), TILE_W, leftShade, rightShade});
+            batch_.sprite(rawTex, src, {left, top, right - left, bottom - top}, tint, false, shading);
             if (hasCombatLights && !rock && !d.emissive && !d.corpse)
             {
                 ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,
                     {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, frameIdx,
-                    [&] { flushSpriteBatch(); }, nearby);
+                    [&] { flushSpriteBatch(); }, shading.contacts);
             }
             continue;
         }

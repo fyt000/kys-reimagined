@@ -1,5 +1,6 @@
 #include "BattleSpriteBatch.h"
 
+#include "BattleFogOfWar.h"
 #include "BattleSceneRenderMath.h"
 
 #include <array>
@@ -37,6 +38,20 @@ void drawShadedWall(BattleSpriteBatch& batch, Texture* page, const std::array<SD
     }
     batch.append(page, mesh, indices);
 }
+}
+
+void BattleWallShading::applyFog(const BattleFogOfWar& fog, Pointf center, int ports, float rowStep)
+{
+    // Each join averages the same two tile centers, even if one is off screen.
+    // NESW ports project onto two sides. At a bend the nearer face wins.
+    const auto shade = [&](Pointf p) { return fog.spriteLight(p, {255, 255, 255, 255}).r / 255.f; };
+    const float middle = shade(center);
+    const auto edge = [&](float dx, int front, int back) {
+        if (!(ports & (front | back))) return middle;
+        return .5f * (middle + shade(center + Pointf{dx, ports & front ? rowStep : -rowStep}));
+    };
+    left = edge(-tileWidth, 4, 8);
+    right = edge(tileWidth, 2, 1);
 }
 
 void BattleSpriteBatch::bind(Texture* texture)

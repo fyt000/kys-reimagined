@@ -300,12 +300,9 @@ bool isHallStructural(StructureKind kind)
 template <typename Pred>
 int structureMask(const std::array<StructureKind, kCells>& structKind, int x, int y, Pred&& pred)
 {
-    int bm = 0;
-    if (y > 0 && pred(structKind[idx(x, y - 1)])) bm |= 1;
-    if (x + 1 < kGrid && pred(structKind[idx(x + 1, y)])) bm |= 2;
-    if (y + 1 < kGrid && pred(structKind[idx(x, y + 1)])) bm |= 4;
-    if (x > 0 && pred(structKind[idx(x - 1, y)])) bm |= 8;
-    return bm;
+    return biomeKitPorts(x, y, [&](int u, int v) {
+        return unsigned(u) < kGrid && unsigned(v) < kGrid && pred(structKind[idx(u, v)]);
+    });
 }
 
 unsigned plantingSeed(int x, int y)

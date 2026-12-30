@@ -1,6 +1,8 @@
+#include "BattleFogOfWar.h"
 #include "BattleSceneRenderMath.h"
 #include "BattleSpriteBatch.h"
 #include "Camera.h"
+#include "SwarmWorld.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -70,6 +72,35 @@ TEST_CASE("Classic sprites keep atlas order and mirrored UVs across wall geometr
     CHECK(batch.indices[48] == 22);
     CHECK(batch.indices[408] == 99);
     CHECK(batch.indices.back() == 102);
+}
+
+TEST_CASE("Classic Chess and Swarm share fog at wall joins on both diagonals", "[battle][scene_render_math][swarm][map]")
+{
+    BattleFogOfWar fog;
+    fog.reset(80, 4, std::vector<std::uint8_t>(81 * 81));
+    const Pointf center{160, 160};
+    for (float rowStep : {36.f, KysChess::Swarm::World::tile(1, 0).y})
+        for (int sign : {-1, 1})
+        {
+            CAPTURE(rowStep, sign);
+            const Pointf neighbor = center + Pointf{36, sign * rowStep};
+            // A small pool of visibility distinguishes the two projections' row spacing.
+            fog.updateVisibility(std::array{neighbor}, 10);
+            const auto dark = fog.spriteLight(center, {255, 255, 255, 255}).r / 255.f;
+            REQUIRE(dark < 1.f);
+            const int right = sign > 0 ? 2 : 1;
+            const int left = sign > 0 ? 8 : 4;
+            BattleWallShading a, b;
+            a.applyFog(fog, center, right, rowStep);
+            b.applyFog(fog, neighbor, left, rowStep);
+            CHECK(a.left == dark);
+            CHECK(b.right == 1.f);
+            CHECK(a.right == .5f * (dark + 1.f));
+            CHECK(a.right == b.left);
+            // Where both branches project to the same side the front wall is visible.
+            a.applyFog(fog, center, 15, rowStep);
+            CHECK(a.right == (sign > 0 ? b.left : dark));
+        }
 }
 
 TEST_CASE("Crowd contacts fade only intersecting walls in the current draw", "[battle][scene_render_math]")

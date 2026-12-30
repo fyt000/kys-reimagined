@@ -235,6 +235,7 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
     batch_.bind(tex->tex[slot]);
     const auto first = int(batch_.vertices.size());
     Color tint = sprite.tint;
+    BattleWallShading shading{fades, sprite.foot.x};
     const bool lit = !sprite.echo && !BattleAtmosphereRenderer::selfLit(sprite.ref);
     if (lit)
     {
@@ -252,7 +253,9 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
             tint.g = std::uint8_t(std::lerp(float(tint.g), float(sprite.tint.g), .74f));
             tint.b = std::uint8_t(std::lerp(float(tint.b), float(sprite.tint.b), .74f));
         }
-        if (sight_.enabled() && !sprite.fighter)
+        if (sight_.enabled() && sprite.wallPorts)
+            shading.applyFog(sight_.field(), lightPoint(p), sprite.wallPorts, World::tile(1, 0).y);
+        else if (sight_.enabled() && !sprite.fighter)
             tint = sight_.field().spriteLight(lightPoint(p), tint);
     }
     if (sprite.motion < 0)
@@ -263,8 +266,7 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
             quad(tex, sprite.foot - Pointf{0, sprite.lift}, pivot, {scale,scale}, tint, sprite.flip, sprite.angle);
         }
         else
-            batch_.sprite(tex->tex[slot], tex->sourceRect(slot), sprite.bounds(), tint, sprite.flip,
-                {fades, sprite.foot.x});
+            batch_.sprite(tex->tex[slot], tex->sourceRect(slot), sprite.bounds(), tint, sprite.flip, shading);
         if (lit) illuminate(sprite, first);
         return;
     }
@@ -508,10 +510,10 @@ void Renderer::paintGround(Pointf offset, int width, int height, Rect cached)
 }
 
 Renderer::Sprite* Renderer::scenery(TextureWarpper* tex, Pointf foot, float scale, float opacity,
-    BiomeKitSpriteRef ref, bool flip, bool wall, float lift)
+    BiomeKitSpriteRef ref, bool flip, int wallPorts, float lift)
 {
     Sprite sprite{.texture = tex, .foot = foot, .scale = scale, .tint = fade(White, opacity),
-        .flip = flip, .lift = lift, .ref = ref, .wall = wall};
+        .flip = flip, .lift = lift, .ref = ref, .wallPorts = wallPorts};
     const auto r = sprite.bounds();
     if (r.x > 1281 || r.x + r.w < -1 || r.y > 721 || r.y + r.h < -1) return nullptr;
     sprites_.push_back(sprite);
@@ -520,7 +522,7 @@ Renderer::Sprite* Renderer::scenery(TextureWarpper* tex, Pointf foot, float scal
 
 void Renderer::prop(WorldArt art, Pointf p, float scale, float opacity, bool flip, float lift)
 {
-    auto* sprite = scenery(assets_.world(art), p, scale, opacity, {}, flip, false, lift);
+    auto* sprite = scenery(assets_.world(art), p, scale, opacity, {}, flip, 0, lift);
     if (art == WorldArt::Lamp || art == WorldArt::Candles || art == WorldArt::Votives || art == WorldArt::Incense)
     {
         const float height = art == WorldArt::Lamp ? 56.f : art == WorldArt::Incense ? 67.f : 45.f;
@@ -562,7 +564,7 @@ void Renderer::rooms(const World& world)
                 if (!bamboo)
                 {
                     const auto wall = assets_.wall(room.house, back);
-                    scenery(assets_.sprite(wall), at(x,y), 1, 1, wall, false, true);
+                    scenery(assets_.sprite(wall), at(x,y), 1, 1, wall, false, back);
                     continue;
                 }
                 // Dragon's -i,+j,+i,-j ports correspond to N,E,S,W after exchanging scene axes.
@@ -571,7 +573,7 @@ void Renderer::rooms(const World& world)
                 auto* wall = assets_.world(Bamboo, part[back]);
                 if (back == 5) wall = window ? assets_.world(Bamboo, 10) : assets_.world(CaneX, y & 3);
                 if (back == 10) wall = window ? assets_.world(Bamboo, 9) : assets_.world(CaneY, x & 3);
-                scenery(wall, at(x,y), 1, 1, {}, back == 8, true);
+                scenery(wall, at(x,y), 1, 1, {}, back == 8, back);
             }
         // Furnish the side bays, leaving a clear aisle across the interactable object.
         namespace Sect = SectKitSprite;
@@ -669,7 +671,7 @@ void Renderer::terrain(const Combat& f)
     for (const auto& wall : ramparts_)
     {
         const auto ref = assets_.wall(rampart, wall.ports);
-        scenery(assets_.sprite(ref), project(wall.position,camera_), 1, 1, ref, false, true);
+        scenery(assets_.sprite(ref), project(wall.position,camera_), 1, 1, ref, false, wall.ports);
     }
     rooms(f.world);
     for (const auto& gate : f.world.treasureGates())
@@ -1558,7 +1560,7 @@ void Renderer::drawSprites(int frame)
     const auto foot = ground(center);
     float opacity = 1;
     for (const auto& sprite : sprites_)
-        if (sprite.wall) opacity = std::min(opacity, wallContactOpacity(foot, ground(sprite.foot), 36));
+        if (sprite.wallPorts) opacity = std::min(opacity, wallContactOpacity(foot, ground(sprite.foot), 36));
     auto hero = WallFade::classic({center.x, center.y}, opacity, .72f);
     // Several wall tiles can overlap at a corner. Keep the player's torso
     // readable through the stack without fading the whole building.
@@ -1592,7 +1594,7 @@ void Renderer::drawSprites(int frame)
         else
         {
             const auto bounds = sprite.bounds();
-            if (sprite.wall) contacts = wallFades_.forWall(bounds, ground(sprite.foot), 36.f);
+            if (sprite.wallPorts) contacts = wallFades_.forWall(bounds, ground(sprite.foot), 36.f);
             else if (passedHero && bounds.h > 55 && hero.intersects(bounds)) contacts = {&hero, 1};
         }
         image(sprite, contacts);

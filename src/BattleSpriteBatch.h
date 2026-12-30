@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Engine.h"
+#include "Point.h"
 
 #include <span>
 #include <vector>
 
 namespace BattleSceneRenderMath { struct WallFade; }
+class BattleFogOfWar;
 
 struct BattleWallShading
 {
@@ -14,6 +16,8 @@ struct BattleWallShading
     float tileWidth = 36.f;
     float left = 1.f;
     float right = 1.f;
+
+    void applyFog(const BattleFogOfWar& fog, Pointf center, int ports, float rowStep);
 };
 
 // A batch is a contiguous run of one atlas page in painter order. Colored

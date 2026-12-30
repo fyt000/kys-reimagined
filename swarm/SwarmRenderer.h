@@ -90,7 +90,7 @@ private:
         float angle{};
         bool fallen{};
         bool distant{};
-        bool wall{};
+        int wallPorts{};
         bool hero{};
         int lantern = -1;
         std::size_t insertionOrder{};
@@ -132,7 +132,7 @@ private:
     void terrain(const Combat& fight);
     void prepareTerrainPass();
     Sprite* scenery(TextureWarpper* tex, Pointf foot, float scale, float opacity,
-        BiomeKitSpriteRef ref = {}, bool flip = false, bool wall = false, float lift = 0);
+        BiomeKitSpriteRef ref = {}, bool flip = false, int wallPorts = 0, float lift = 0);
     void prop(WorldArt art, Pointf p, float scale, float opacity = 1, bool flip = false, float lift = 0);
     void rooms(const World& world);
     void fixture(const Lantern& lamp);
