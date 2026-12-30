@@ -135,18 +135,18 @@ int Build::damage(Art art, int rank) const
 {
     const auto path = form(art);
     const int base = Arts[id(art)].damageAt(rank);
-    if (art == Art::Fist && path == Form::Second) return base*13/10;
-    if ((art == Art::Swords && path == Form::First) || (art == Art::Flames && path == Form::Second))
-        return base*9/10;
-    if ((art == Art::Venom && path == Form::Second) || (art == Art::Bell && path == Form::First))
-        return base*3/2;
-    if (art == Art::Stars && path == Form::Second) return base*8/5;
+    if (art == Art::Fist && path == Form::Second) return percentOf(base, 100 + Balance::FistDamage);
+    if (art == Art::Swords && path == Form::First) return percentOf(base, 100 - Balance::SwordPenalty);
+    if (art == Art::Flames && path == Form::Second) return percentOf(base, 100 - Balance::FlamePenalty);
+    if (art == Art::Venom && path == Form::Second) return percentOf(base, 100 + Balance::VenomDamage);
+    if (art == Art::Bell && path == Form::First) return percentOf(base, 100 + Balance::BellDamage);
+    if (art == Art::Stars && path == Form::Second) return percentOf(base, 100 + Balance::StarsDamage);
     return base;
 }
 
 int Build::cooldown(Art art, int rank) const
 {
-    const float rate = stats_.rate * (art == Art::Frost && form(art) == Form::First ? 1.3f : 1.f);
+    const float rate = stats_.rate * (art == Art::Frost && form(art) == Form::First ? multiplier(Balance::FrostRate) : 1.f);
     return Arts[id(art)].cooldownAt(rank, rate);
 }
 
@@ -222,7 +222,7 @@ void Build::recalculate()
     stats_.experience += .28f*has(Trait::Student);
     stats_.power += .12f*evolvedCount()*has(Trait::Scholar) - .1f*has(Trait::Student) - .12f*has(Trait::Volley);
     stats_.bonus += has(Trait::Volley);
-    if (hero_ == Hero::Swordmaiden) stats_.life = std::max(45, stats_.life / 2);
+    if (hero_ == Hero::Swordmaiden) stats_.life = std::max(45, percentOf(stats_.life, Balance::SwordmaidenLife));
 }
 
 void Build::take(Choice choice)

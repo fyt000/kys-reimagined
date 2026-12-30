@@ -713,7 +713,7 @@ private:
         }
         if (leap_->interaction().hovered) return preview(DashArea, "輕功", "向前疾行，穿過敵陣時可借一招。牆壁會擋住去路。", gold, keyboard ? "空白鍵" : "");
         if (guardBtn_->interaction().hovered)
-            return preview(GuardArea, "化勁護體", "立即凝結真氣護盾並消去近身飛矢。開盾前 0.28 秒受擊可觸發「完美化勁」：免傷、震暈四周、回氣減半並直接借招！",
+            return preview(GuardArea, "化勁護體", percentageText<"立即凝結真氣護盾並消去近身飛矢。開盾前 0.28 秒受擊可觸發「完美化勁」：免傷、震暈四周、回氣時間 -#%，並直接借招！", Balance::ParryCooldown>.data(),
                 context, keyboard ? "E 或滑鼠右鍵" : input_ == Input::Gamepad ? "左肩鍵" : "");
         if (aimToggle_->interaction().hovered)
             return preview(AimArea, manualAim_ ? "游標瞄準（手動）" : "自動索敵（預設）",

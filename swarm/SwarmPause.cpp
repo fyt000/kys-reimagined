@@ -374,7 +374,7 @@ public:
         leave_ = addChild<UiRegion>(UiRect{760,528,304,42});
         leave_->onClick([this](UiFlow ui) -> UiTask<> {
             ChessConfirmation prompt{.title = "此刻撤離？", .accept = "撤離結算",
-                .description = "本局立即結束。保留一半基礎悟性、成就與奇物。尚未寄回的新裝不會入庫。", .destructive = true};
+                .description = percentageText<"本局立即結束。保留 #% 基礎悟性、成就與奇物。尚未寄回的新裝不會入庫。", Balance::RetreatReward>.data(), .destructive = true};
             if (co_await confirmChessAction(ui, std::move(prompt)))
             {
                 game_.retreat();
@@ -406,7 +406,7 @@ private:
             preview(quality_->bounds(), qualityLabel(), "自動模式會依流暢度調整地面光影、天候與遠處動作。切換畫面不影響戰鬥速度。",
                 gold, budget_.reduced() ? "目前採用流暢畫面" : "目前採用精細畫面");
         if (inspecting(leave_->interaction()))
-            preview(leave_->bounds(), "撤離結算", "結束本局，保留一半基礎悟性、成就與奇物。未寄回的新裝會遺失。", negative);
+            preview(leave_->bounds(), "撤離結算", percentageText<"結束本局，保留 #% 基礎悟性、成就與奇物。未寄回的新裝會遺失。", Balance::RetreatReward>.data(), negative);
     }
 
     void draw() override

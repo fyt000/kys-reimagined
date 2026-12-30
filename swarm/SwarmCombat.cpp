@@ -210,7 +210,7 @@ void Combat::syncRecord()
 float Combat::heroMoveMultiplier() const
 {
     if (expedition.hero == Hero::Prince && frame < heroBuffUntil_) return 1.25f;
-    if (expedition.hero == Hero::Outcast && player.unit->vitals.hp * 2 < build.stats().life) return 1.20f;
+    if (expedition.hero == Hero::Outcast && belowPercent(player.unit->vitals.hp, build.stats().life, Balance::LowLife)) return 1.20f;
     return 1.f;
 }
 
@@ -314,7 +314,7 @@ void Combat::refreshDefenses()
     else if (expedition.hero == Hero::Outcast && !heroRevived_)
         defense.lethalRecovery = Battle::BattleLethalRecovery{100, std::max(1, build.stats().life * 3 / 10), ticks(2.f)};
     else if (build.has(Relic::Snow) && !player.revived)
-        defense.lethalRecovery = Battle::BattleLethalRecovery{100, build.stats().life / 2, ticks(3)};
+        defense.lethalRecovery = Battle::BattleLethalRecovery{100, percentOf(build.stats().life, Balance::SnowRecovery), ticks(3)};
     const int rank = build.rank(InnerSkill::Tenacity);
     if (rank && (rank > tenacity_ || frame >= nextShield_))
     {
@@ -357,7 +357,7 @@ bool Combat::wound(int damage, Counter source, BattleStatusKind affliction)
     {
         player.guard = 0;
         player.unit->invincible = std::max(player.unit->invincible, ticks(.45f));
-        player.guardDelay /= 2;
+        player.guardDelay = percentOf(player.guardDelay, Balance::ParryCooldown);
         player.parryBuffUntil = frame + Player::ParryBuffDuration;
         if (player.held == Counter::Count)
         {
@@ -473,7 +473,7 @@ bool Combat::receiveWound(const Battle::BattleContactDamage& hit)
             playerCue(BattleCommonVfx::CueHeal);
         }
     }
-    if (build.has(Relic::Pill) && frame >= nextPill_ && hero.alive && hero.vitals.hp*10 < hero.vitals.maxHp*3)
+    if (build.has(Relic::Pill) && frame >= nextPill_ && hero.alive && belowPercent(hero.vitals.hp, hero.vitals.maxHp, Balance::PillThreshold))
     {
         medicine(35);
         nextPill_ = frame + ticks(25);
@@ -721,12 +721,12 @@ void Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
 {
     if (enemy.unit->invincible) return;
     const auto& stats = build.stats();
-    const bool hurt = player.unit->vitals.hp * 2 < stats.life;
+    const bool hurt = belowPercent(player.unit->vitals.hp, stats.life, Balance::LowLife);
     const bool fury = hurt && build.has(Trait::Fury);
     float boost = build.has(Relic::Wine) && hurt ? 1.65f : 1.f;
     if (art != Art::Count && enemy.unit->status.has(BattleStatusKind::Poison))
         boost *= 1.f + .25f * build.rank(InnerSkill::Toad);
-    if (enemy.unit->vitals.hp * 2 < enemy.unit->vitals.maxHp)
+    if (belowPercent(enemy.unit->vitals.hp, enemy.unit->vitals.maxHp, Balance::LowLife))
         boost *= 1.f + .18f * build.rank(InnerSkill::SacredFire);
     if (frame < reversalUntil_) boost *= 1.f + .20f * build.rank(InnerSkill::Reversal);
     if (frame < player.parryBuffUntil) boost *= 1.25f;
@@ -745,7 +745,7 @@ void Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
     {
         boost *= 1.f + .6f*build.has(Relic::Drum) + .15f*(expedition.page == Stage::Summit)
             + .01f*build.value(Gear::Pestle) + .45f*build.has(Trait::Duelist);
-        if (art == Art::Dragon && build.form(art) == Form::First) boost *= 1.5f;
+        if (art == Art::Dragon && build.form(art) == Form::First) boost *= multiplier(Balance::DragonStrongDamage);
         if (art == Art::Thunder && build.form(art) == Form::Second) boost *= 2;
     }
     if (expedition.hero == Hero::Wanderer && heroStacks_) boost *= 1.f + .03f * heroStacks_;
@@ -821,7 +821,7 @@ void Combat::receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& h
             feedback.hitstop = std::max(feedback.hitstop, enemy.kind == Kind::Boss ? 4 : 3);
         }
         if (enemy.kind == Kind::Boss)
-            record.halfHpBossKill = player.unit->vitals.hp * 2 < build.stats().life;
+            record.halfHpBossKill = belowPercent(player.unit->vitals.hp, build.stats().life, Balance::LowLife);
     }
     else if (target.damage.minimumHp && target.vitals.hp == target.damage.minimumHp)
     {
@@ -1034,15 +1034,15 @@ float Combat::castRange(Art art) const
     const float size = build.stats().size;
     switch (art)
     {
-    case Art::Fist: return (126.f + 11 * rank) * size * (build.form(art) == Form::First ? 1.4f : 1.f);
-    case Art::Blade: return (130.f + 9 * rank) * size * (build.form(art) == Form::First ? 1.3f : 1.f);
+    case Art::Fist: return (126.f + 11 * rank) * size * (build.form(art) == Form::First ? multiplier(Balance::FistReach) : 1.f);
+    case Art::Blade: return (130.f + 9 * rank) * size * (build.form(art) == Form::First ? multiplier(Balance::BladeReach) : 1.f);
     case Art::Stars: return (180.f + 13 * rank) * size;
     case Art::Frost: return (200.f + 13 * rank) * size * (build.evolved(art) ? 1.45f : 1.f)
-        * (build.form(art) == Form::First ? .9f : 1.f);
+        * (build.form(art) == Form::First ? multiplier(-Balance::FrostRadiusPenalty) : 1.f);
     case Art::Bell: return 260.f * size;
-    case Art::Taiji: return (140.f + rank * 10) * size * (build.form(art) == Form::Second ? 1.4f : 1.f);
+    case Art::Taiji: return (140.f + rank * 10) * size * (build.form(art) == Form::Second ? multiplier(Balance::TaijiRadius) : 1.f);
     case Art::Sun: return 540.f;
-    case Art::Blood: return (155.f + rank * 8) * size * (build.form(art) == Form::First ? 1.4f : 1.f);
+    case Art::Blood: return (155.f + rank * 8) * size * (build.form(art) == Form::First ? multiplier(Balance::BloodReach) : 1.f);
     default: return 475.f;
     }
 }
@@ -1120,7 +1120,7 @@ void Combat::cast(Art art, Enemy& target, float range)
         if (++punches_ % 3 == 0)
         {
             const bool ninth = expedition.hero == Hero::Wanderer && punches_ % 9 == 0;
-            const int power = damage * (ninth ? 3 : 2) + (build.harmonious(art) ? stats.life * 2 / 5 : 0);
+            const int power = damage * (ninth ? 3 : 2) + (build.harmonious(art) ? percentOf(stats.life, Balance::FistLifeBonus) : 0);
             pulse(from, range * (ninth ? 1.72f : 1.28f), art, power, push * 2, origin);
             feedback.shake = std::max(feedback.shake, ninth ? 6.f : 3.2f);
             if (ultimate) pulse(target.position, 112 * stats.size, art, damage, push, origin);
@@ -1144,7 +1144,7 @@ void Combat::cast(Art art, Enemy& target, float range)
         }
         else
         {
-            const float slope = second ? 1.8f : 1.2f;
+            const float slope = float(1.2 * (second ? 100 + Balance::FistWidth : 100) / 100);
             show(Visual::Cleave, from, art, range, 12, aim, slope);
             crowd.within(from, range, [&](Enemy& enemy) {
                 if (Battle::battleWaveContacts(Battle::BattleAttackForm::Fan, from, aim, 0,
@@ -1203,14 +1203,14 @@ void Combat::cast(Art art, Enemy& target, float range)
             }
             feedback.combo = true;
         }
-        if (second) ground(from, range, art, damage*3/5, 14, origin);
+        if (second) ground(from, range, art, percentOf(damage, Balance::BladeEcho), 14, origin);
         if (hidden) ground(target.position, range, art, damage, 7, origin);
         if (ultimate) ground(from, range, art, damage, 9, origin);
         break;
     }
     case Art::Venom:
     {
-        const float radius = (96.f + rank * 8) * stats.size * (first ? 1.4f : 1.f);
+        const float radius = (96.f + rank * 8) * stats.size * (first ? multiplier(Balance::VenomRadius) : 1.f);
         const int duration = ticks(first ? 1.9f : 2.9f);
         const auto dropSpot = directional && lengthSquared(manualAim) > .001f ? from + aim * 210.f : target.position;
         if (build.harmonious(art)) drawIn(second ? from : dropSpot, radius * 1.6f, art);
@@ -1279,7 +1279,7 @@ void Combat::cast(Art art, Enemy& target, float range)
     }
     case Art::Dragon:
     {
-        const float slope = tags_.fan.slope * (1 + .12f * count) * stats.size * (second ? 1.6f : 1.f);
+        const float slope = tags_.fan.slope * (1 + .12f * count) * stats.size * (second ? multiplier(Balance::DragonWidth) : 1.f);
         const float push = first ? -6.f : second ? 16.f : 8.f;
         const auto sweep = [&](Pointf start, Pointf forward, int delay) {
             palms.push_back({{start, forward, range, slope, damage, ticks(.5f), -delay}, push, origin});
@@ -1314,7 +1314,7 @@ void Combat::cast(Art art, Enemy& target, float range)
         const int shots = 6 + rank + 2 * extra + 4*second;
         for (int i = 0; i < shots; ++i)
             launch(from, polar(Tau * i / shots + frame * .029f), art, damage, first ? 6 : 3,
-                first ? 300.f : 410.f, 24 * stats.size, origin, false, false, 0, 0,
+                first ? Balance::SlowFlameSpeed : Balance::FlameSpeed, 24 * stats.size, origin, false, false, 0, 0,
                 (i % 2 ? 1.f : -1.f) * (first ? .020f : .032f));
         if (hidden) ground(from, 141*stats.size, art, damage/2, ticks(2.2f), origin);
         break;
@@ -1354,7 +1354,7 @@ void Combat::cast(Art art, Enemy& target, float range)
     }
     case Art::Thunder:
     {
-        const float radius = (92.f + 8 * rank) * stats.size * (first ? 1.4f : second ? .8f : 1.f);
+        const float radius = (92.f + 8 * rank) * stats.size * (first ? multiplier(Balance::ThunderRadius) : second ? multiplier(-Balance::ThunderRadiusPenalty) : 1.f);
         show(Visual::Chain, target.position - Pointf{0, 500}, art, 0, 15, target.position);
         pulse(target.position, radius, art, damage, 3.f, origin);
         feedback.shake = std::max(feedback.shake, 3.6f);
@@ -1404,8 +1404,8 @@ void Combat::cast(Art art, Enemy& target, float range)
     case Art::Blood:
     {
         constexpr float slope = 1.45f;
-        const int wounds = 10 * (stats.life - hero.vitals.hp) / stats.life;
-        const int power = damage * (10 + wounds) / 10;
+        const int wounds = 100 * (stats.life - hero.vitals.hp) / (stats.life * Balance::BloodLifeStep);
+        const int power = percentOf(damage, 100 + wounds * Balance::BloodDamageStep);
         bool hurt{}, killed{}, bledHit{};
         show(Visual::Cleave, from, art, range, 15, aim, slope);
         if (hidden) show(Visual::Cleave, from, art, range, 15, -aim, slope);
@@ -1417,7 +1417,7 @@ void Combat::cast(Art art, Enemy& target, float range)
             if (!inArc(aim) && !(hidden && inArc(-aim))) return;
             const auto& life = enemy.unit->vitals;
             const int before = life.hp;
-            const bool finish = second && before * 10 < life.maxHp * 3;
+            const bool finish = second && belowPercent(before, life.maxHp, Balance::BloodExecute);
             bledHit |= enemy.unit->status.has(BattleStatusKind::Bleed);
             strike(enemy, art, power * (finish ? 2 : 1), 3, enemy.position - from, origin);
             show(Visual::Impact, enemy.position, art, 34, 11);
@@ -1445,7 +1445,7 @@ void Combat::cast(Art art, Enemy& target, float range)
             feedback.combo = true;
         }
         if (ultimate && hurt) restore(killed ? 4 : 2);
-        if (expedition.hero == Hero::Outcast && hurt && hero.vitals.hp * 2 < stats.life)
+        if (expedition.hero == Hero::Outcast && hurt && belowPercent(hero.vitals.hp, stats.life, Balance::LowLife))
             restore(killed ? 3 : 1);
         break;
     }
@@ -1657,7 +1657,7 @@ void Combat::advanceTaiji(Field& field)
     if (field.life) return;
     const bool evolved = build.evolved(Art::Taiji);
     const int power = field.damage * (2 + field.absorbed) / 2;
-    pulse(field.position, field.radius, Art::Taiji, evolved ? power * 3 / 2 : power, 10, field.cast);
+    pulse(field.position, field.radius, Art::Taiji, evolved ? percentOf(power, 100 + Balance::TaijiDamage) : power, 10, field.cast);
     if (evolved && field.absorbed) restore(field.absorbed * 2);
     if (build.harmonious(Art::Taiji) && field.absorbed && player.held == Counter::Count)
     {
@@ -1804,7 +1804,7 @@ void Combat::pageTechnique()
         }
         break;
     case Stage::Sanctum:
-        if (player.unit->vitals.hp * 2 < build.stats().life && frame % ticks(3) == 0)
+        if (belowPercent(player.unit->vitals.hp, build.stats().life, Balance::LowLife) && frame % ticks(3) == 0)
         {
             restore(4);
             pulse(player.position, 185, Art::Flames, damage, 3);
@@ -1947,8 +1947,8 @@ void Combat::advance()
         if (build.has(Trait::Echo) && ++echoCasts_ % 5 == 0) burst(Art::Bell, 8, 20 + player.level);
         delay = build.cooldown(art, rank);
         if (expedition.hero == Hero::Swordsman && frame < heroBuffUntil_) delay = delay * 4 / 5;
-        if (art == Art::Blood && build.harmonious(art) && player.unit->vitals.hp * 2 < build.stats().life)
-            delay = delay * 10 / 13;
+        if (art == Art::Blood && build.harmonious(art) && belowPercent(player.unit->vitals.hp, build.stats().life, Balance::LowLife))
+            delay = delay * 100 / (100 + Balance::BloodRate);
     }
     // Landing and cast effects happen after the missile update. Clear these
     // arrows before drawing their trails or lighting the environment.

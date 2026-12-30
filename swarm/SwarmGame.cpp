@@ -1225,7 +1225,7 @@ void Game::updateTrial()
     if (trial_.source == Source::Drum && lengthSquared(trial_.position - player) <= Trial::Radius * Trial::Radius)
     {
         ++trial_.progress;
-        if (f.expedition.stage == Stage::Sanctum && f.player.unit->vitals.hp*2 < f.build.stats().life) ++legendProgress_;
+        if (f.expedition.stage == Stage::Sanctum && belowPercent(f.player.unit->vitals.hp, f.build.stats().life, Balance::LowLife)) ++legendProgress_;
     }
     if (trial_.source == Source::Bell)
     {

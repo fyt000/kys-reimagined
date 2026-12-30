@@ -130,7 +130,8 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
     const int earnings = std::min(500, record.kills) / 20 + std::max(0, record.kills - 500) / 110
         + record.seconds / 8 + record.sites * 2 + record.treasure
         + record.trials * 5 + record.champions * 8 + (won ? 40 + id(expedition.stage) * 6 : 0);
-    reward.base = earnings * expedition.rewardRate() / (outcome == Outcome::Retreat ? 200 : 100);
+    reward.base = percentOf(earnings, expedition.rewardRate());
+    if (outcome == Outcome::Retreat) reward.base = percentOf(reward.base, Balance::RetreatReward);
 
     reward.journey = finishJourney(legacy, expedition, record, outcome);
 

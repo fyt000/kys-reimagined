@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SwarmPercent.h"
+
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -126,9 +128,9 @@ inline constexpr Table<Art, ArtInfo> Arts{{
     {"火焰刀法", "弧刃火海", "揮出迴旋烈焰弧刃，掃過大片敵群", InnerSkill::SacredFire, "燎原千里", "飛刀沿途留下火海", 1.32f, 26},
     {"打狗棒法", "彈跳連擊", "棍影在近敵間連擊，逐次增傷", InnerSkill::Precision, "天下無狗", "跳躍次數翻倍，末擊爆裂", .94f, 26},
     {"雷震劍法", "強敵天雷", "落雷優先轟擊強敵，引發衝擊波", InnerSkill::Fortune, "九霄雷動", "三道落雷連環轟擊", 1.38f, 48},
-    {"太極拳", "化勁反震", "拳圈牽敵，化去飛矢增強收勢時的反震", InnerSkill::Step, "陰陽相生", "反震增傷五成，每化一矢回復兩點生命，至多六點", 1.75f, 28},
+    {"太極拳", "化勁反震", "拳圈牽敵，化去飛矢增強收勢時的反震", InnerSkill::Step, "陰陽相生", percentageText<"反震增傷 #%，每化一矢回復兩點生命，至多六點", Balance::TaijiDamage>.data(), 1.75f, 28},
     {"一陽指", "蓄力貫穿", "指勁貫穿一線，站定 0.6 秒後威力翻倍", InnerSkill::Force, "烈陽穿雲", "蓄滿時沿指路接連引爆三處", 1.10f, 40},
-    {"血刀大法", "殘血弧斬", "向前弧斬，每損一成生命，威力增加一成", InnerSkill::Breath, "浴血重生", "每刀傷敵回復兩點生命，斬殺再回兩點", .98f, 42},
+    {"血刀大法", "殘血弧斬", percentageText<"向前弧斬，每損 #% 生命，威力增加 #%", Balance::BloodLifeStep, Balance::BloodDamageStep>.data(), InnerSkill::Breath, "浴血重生", "每刀傷敵回復兩點生命，斬殺再回兩點", .98f, 42},
     {"棋盤招式", "佈子延爆", "在敵腳下布子，半秒後沿十字棋路截殺", InnerSkill::Insight, "天地雙劫", "同時在自己腳下再布一局", 1.38f, 54},
 }};
 
@@ -201,7 +203,7 @@ inline constexpr Table<InnerSkill, InnerInfo> InnerSkills{{
     {"九陰神功", "每重會心率 +12%，會心傷害翻倍"},
     {"先天功", "每重珍寶掉落機率 +40%"},
     {"蛤蟆功", "每重對中毒敵人的武學傷害 +25%"},
-    {"聖火神功", "每重對生命不足一半的敵人增傷 18%"},
+    {"聖火神功", percentageText<"每重對生命不足 #% 的敵人增傷 18%", Balance::LowLife>.data()},
     {"逆運真經", "每重使輕功落地後兩秒內的傷害 +20%"},
 }};
 
@@ -210,8 +212,8 @@ inline constexpr Table<Relic, RelicInfo> Relics{{
     {"千年靈芝", "拾取時", "立即回滿生命", "生命上限 +45"},
     {"冰魄銀針", "會心時", "使敵人緩速、無法療傷", "會心率 +10%"},
     {"射鵰弓", "", "飛彈與金鈴數量 +2，連擊多兩段"},
-    {"梨花酒", "生命低於一半時", "傷害 +65%"},
-    {"天山雪蓮", "瀕死時", "回復一半生命，每局一次"},
+    {"梨花酒", percentageText<"生命低於 #% 時", Balance::LowLife>.data(), "傷害 +65%"},
+    {"天山雪蓮", "瀕死時", percentageText<"回復 #% 生命，每局一次", Balance::SnowRecovery>.data()},
     {"霹靂彈", "每擊破 5 人", "引爆倒下的敵人"},
     {"烏蠶衣", "輕功或護體時", "補至 90 點狀態護盾", "減傷 20%、格擋 +3，受傷後護身延長"},
     {"血刀", "每擊破 20 人", "回復 3 點生命"},
@@ -223,7 +225,7 @@ inline constexpr Table<Relic, RelicInfo> Relics{{
     {"白馬", "每拾取 40 點玉露", "輕功立即回氣"},
     {"玄冰碧火酒", "緩速或定身的敵人倒下時", "在原地燃起烈焰"},
     {"左右互搏之術", "每第 4 次施展武學", "立即連出第二招"},
-    {"天王保命丹", "受傷後生命低於三成時", "回復 35 點生命，間隔 25 秒"},
+    {"天王保命丹", percentageText<"受傷後生命低於 #% 時", Balance::PillThreshold>.data(), "回復 35 點生命，間隔 25 秒"},
 }};
 
 struct HeroInfo
@@ -267,8 +269,8 @@ inline constexpr Table<Hero, HeroInfo> Heroes{{
     {"石破天", Art::Frost, "俠客神功 · 生命上限 +35，減傷 10%",
         "太玄忘形", "未用重選時每升一級全傷 +2%；氣血變動時交替激發寒潮與炎爆", Feat::SecretTaixuan, true},
     {"狄雲", Art::Blood, "連城神照 · 生命上限 +25，會心率 +10%",
-        "神照浴血", "半血以下移速 +20% 且血刀額外吸血；每局自帶一次神照續命", Feat::SecretBloodCity, true},
-    {"阿青", Art::Swords, "越女青鋒 · 會心率 +30%，生命上限減半",
+        "神照浴血", percentageText<"生命低於 #% 時移速 +20% 且血刀額外吸血；每局自帶一次神照續命", Balance::LowLife>.data(), Feat::SecretBloodCity, true},
+    {"阿青", Art::Swords, percentageText<"越女青鋒 · 會心率 +30%，生命上限 -#%", Balance::SwordmaidenLife>.data(),
         "青竹劍影", "會心倍率提升至 2.6 倍；每次會心有四分之一機率追加一道青竹劍氣", Feat::SecretPoetryBlade, true},
 }};
 
@@ -317,7 +319,7 @@ inline constexpr Table<Stage, PageInfo> Pages{{
     {"落英飛袖", "她將笛中末一聲藏進花枝，春來時，滿谷皆是回音。", "每六秒環射十二道穿透指勁。"},
     {"穿雲劍意", "石階盡頭沒有劍，只有一道從山腳劃上來的白痕。", "飛彈多穿透 3 人，對強敵增傷 15%。"},
     {"寒江凝雪", "雪落無聲。刀鋒將及眉睫之際，江水停了一息。", "受傷時凍結附近小兵 1 秒，消去近身飛矢。"},
-    {"地火不熄", "爐中藏著一盞未熄的燈。守爐人說，那是回家的路。", "生命低於一半時，每 3 秒回復 4 點並放出火環。"},
+    {"地火不熄", "爐中藏著一盞未熄的燈。守爐人說，那是回家的路。", percentageText<"生命低於 #% 時，每 3 秒回復 4 點並放出火環。", Balance::LowLife>.data()},
     {"無字訣", "你把名字留在空白處。紙上墨影，終於散去。", "武學只需四重，配合對應內功即可悟出絕學。"},
     {"塞外長風", "孤城一夜，雁陣三回。", "輕功落地時消去周圍飛矢。"},
     {"空山鐘響", "鐘聲歇處，塵埃落定。", "每八秒震退近敵，並令小兵暈眩一秒。"},
@@ -370,7 +372,7 @@ struct Harmony
 };
 
 inline constexpr Table<Art, Harmony> Harmonies{{
-    {InnerSkill::Vitality, "沉肩墜肘", "重拳追加生命上限四成的威力", {.hero = Hero::Healer}},
+    {InnerSkill::Vitality, "沉肩墜肘", percentageText<"重拳追加生命上限 #% 的威力", Balance::FistLifeBonus>.data(), {.hero = Hero::Healer}},
     {InnerSkill::Step, "燕返", "輕功落地時向身後斬出劍氣", {.stage = Stage::Peach}},
     {InnerSkill::Reversal, "回風刀", "輕功落地時立刻橫斬", {.hero = Hero::Fox}},
     {InnerSkill::Magnet, "引蛇出洞", "施掌時將瘴氣附近的敵人吸向毒心", {.hero = Hero::Healer}},
@@ -384,7 +386,7 @@ inline constexpr Table<Art, Harmony> Harmonies{{
     {InnerSkill::Insight, "天雷引", "落雷後在自身與落點中途再落一雷", {.stage = Stage::Summit}},
     {InnerSkill::Tenacity, "守拙", "化去飛矢後，收勢時可借得返星", {.hero = Hero::Master}},
     {InnerSkill::Precision, "截脈", "指力命中時定住小兵一秒", {.stage = Stage::Temple}},
-    {InnerSkill::Reversal, "捨身", "生命不足一半時，血刀回氣加快三成", {.stage = Stage::Pass}},
+    {InnerSkill::Reversal, "捨身", percentageText<"生命不足 #% 時，血刀回氣加快 #%", Balance::LowLife, Balance::BloodRate>.data(), {.stage = Stage::Pass}},
     {InnerSkill::Fortune, "飛星", "截殺後在棋心引爆一次", {.stage = Stage::Temple}},
 }};
 
@@ -473,7 +475,7 @@ inline constexpr Table<Feat, FeatInfo> Feats{{
     {"俠客行", "以石破天破卷而出", 1, FeatGroup::Heroes},
     {"渾然天成", "以石破天全程不用重選並破卷", 1, FeatGroup::Heroes},
     {"連城訣", "以狄雲破卷而出", 1, FeatGroup::Heroes},
-    {"絕境翻盤", "以狄雲於半血以下擊敗夢主", 1, FeatGroup::Heroes},
+    {"絕境翻盤", percentageText<"以狄雲在生命低於 #% 時擊敗夢主", Balance::LowLife>.data(), 1, FeatGroup::Heroes},
     {"越女青鋒", "以阿青破卷而出", 1, FeatGroup::Heroes},
     {"一劍破甲", "以阿青單局擊出 200 次會心", 200, FeatGroup::Heroes},
 
@@ -567,7 +569,7 @@ inline constexpr Table<Feat, FeatInfo> Feats{{
     {"俠客無心", "太玄神功滿重且全程不用重選並破卷", 1, FeatGroup::Secrets,
         "不識字亦無所求，滿重太玄、絕不重選，自可破卷。",
         "渾然忘我之時，石壁蝌蚪盡化絕世神功。"},
-    {"連城浴血", "修習血刀大法並於半血以下擊敗夢主", 1, FeatGroup::Secrets,
+    {"連城浴血", percentageText<"修習血刀大法並在生命低於 #% 時擊敗夢主", Balance::LowLife>.data(), 1, FeatGroup::Secrets,
         "握血刀而立絕境，半血未滿猶斬夢主。",
         "雪谷寒牢煉就神照，浴血方見連城真意。"},
 }};

@@ -20,6 +20,12 @@
 
 using namespace KysChess::Swarm;
 
+TEST_CASE("SWARM descriptions show whole percentages and round fractional values to one decimal", "[swarm][ui]")
+{
+    constexpr auto text = percentageText<"威力 +#%，減速 #%，會心率 +5%", 30, 26.829>;
+    CHECK(std::string_view(text.data()) == "威力 +30%，減速 26.8%，會心率 +5%");
+}
+
 TEST_CASE("SWARM startup validates packaged, development and explicit data roots", "[swarm][path]")
 {
     namespace fs = std::filesystem;
