@@ -35,24 +35,14 @@
       - 類型: 機率命中眩暈
         機率百分比: 20
         持續幀數: 24
-  - 名稱: 凝霜
-    武功: 寒冰綿掌
-    絕學: true
-    效果:
-      - 類型: 命中冰封
-        持續幀數: 43
+  # Frost mastery freezes on a second wave, a delayed core or a flower.
+  # 一線 reserves its critical hit for a different art. Both need contact history.
   - 名稱: 封穴
     武功: 打狗棒法
     分支: 點穴
     效果:
       - 類型: 命中眩暈
         持續幀數: 30
-  - 名稱: 照骨
-    武功: 六脈神劍
-    分支: 一線
-    效果:
-      - 類型: 命中單體破綻
-        持續幀數: 90
   - 名稱: 明鏡無塵
     武功: 吸星大法
     心法: 神照功

@@ -15,6 +15,8 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <memory>
+#include <string>
 #include <vector>
 
 namespace KysChess::Swarm
@@ -83,6 +85,14 @@ struct Enemy
     bool pursuer{};
     bool diedPoisoned{};
     int lastCounter{};
+    int launchedBy{}, launchUntil{}, pullUntil{};
+    bool hitChampion{};
+    // These marks belong to this spawn, never to a recycled battle slot.
+    Battle::BattleCastId frostCast;
+    int exposedUntil{}, bloodMark{}, fireSeed{}, burning{}, frostPatch{}, bellHits{}, bellShield{}, sentryUntil{};
+    int meridianMark{}, swordVolley{}, swordSide{}, bellRings{}, lastBell = -1;
+    unsigned boardLines{};
+    bool frostExit{};
     Pointf previous = position;
     float previousStride = stride;
     bool captain() const { return post.captain && post.captain == serial; }
@@ -129,6 +139,15 @@ struct Fallen
     float opacity() const { return std::min(1.f, float(Rest + Fade - grounded)/Fade); }
 };
 
+enum class Flight { Normal, GreatSword, CrossSword, StoredSword, Outward, FrostShard, FireArc, Petal, Needle, LooseBell };
+
+struct VolleyHits
+{
+    std::vector<int> targets;
+    int flying{};
+    bool flower{};
+};
+
 struct Missile
 {
     Pointf position;
@@ -154,7 +173,14 @@ struct Missile
     int payloadDuration{};
     int targetSerial{};
     bool comboTriggered{};
+    Flight flight{};
+    int group{}, extra{};
+    std::shared_ptr<VolleyHits> volley;
+    Pointf home;
+    bool fixedHome{};
 };
+
+enum class GroundEffect { Default, PoisonPool, PoisonAura, Frost, Flower, IceCore, GuardCircle, Stone, Spark, Embers, FireLine, SunMark };
 
 struct Field
 {
@@ -170,6 +196,11 @@ struct Field
     BattleStatusKind affliction = BattleStatusKind::Count;
     std::optional<EffectSourceBinding> emitter;
     int absorbed{};
+    GroundEffect effect{};
+    Pointf start = position;
+    int sequence{};
+    std::vector<int> actors;
+    std::vector<Pointf> trail;
 };
 
 struct Effect
@@ -237,6 +268,9 @@ struct PalmWave : WaveFront
     Battle::BattleContactCast cast;
     std::vector<int> contacts;
     int lightningProcs{};
+    int sequence{};
+    bool returning{};
+    std::optional<Pointf> collision;
 };
 
 struct BoardPattern
@@ -358,6 +392,14 @@ public:
     int bellCount() const;
     Pointf bellPosition(int i, FrameSample sample = {}) const;
     BoardPattern boardPattern() const;
+    bool looseBell(int index) const { return bellAway_[index] > frame; }
+    int storedSwords() const { return swords_; }
+    int swordGuards() const { return swordGuards_; }
+    int fireLayers() const { return petals_; }
+    int hostSerial() const { return host_; }
+    int stoneCount() const { return stones_; }
+    Pointf stone(int i) const { return board_[i]; }
+    std::string formMeter(Art art) const;
     float sunCharge() const;
     void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {}, float slope = 0);
     void playerCue(BattleCommonVfx cue) { player.cues.trigger(cue, frame); }
@@ -374,7 +416,7 @@ private:
     void flushHeroReactions();
     float castRange(Art art) const;
     void cast(Art art, Enemy& target, float range);
-    void launch(Pointf from, Pointf aim, Art art, int damage, int pierce, float speed,
+    Missile* launch(Pointf from, Pointf aim, Art art, int damage, int pierce, float speed,
         float radius, const Battle::BattleContactCast& cast, bool returning = false, bool split = false,
         float accel = 0, float maxSpeed = 0, float curve = 0, int bounces = 0);
     void pageTechnique();
@@ -392,14 +434,69 @@ private:
     void updateFields();
     void resolveBoard(const Field& field);
     void advanceTaiji(Field& field);
-    void strike(Enemy& enemy, Art art, int damage, float push = 0, Pointf incoming = {},
+    bool strike(Enemy& enemy, Art art, int damage, float push = 0, Pointf incoming = {},
         Battle::BattleContactCast cast = {}, const std::optional<EffectSourceBinding>& emitter = {});
     void advanceBodies();
     // The art supplies the visuals. Only a real cast carries skill rules and damage credit.
     int pulse(Pointf center, float radius, Art art, int damage, float push, const Battle::BattleContactCast& cast = {});
     void cloud(Pointf position, float radius, int damage, int duration, const EquipmentLink& item);
-    void ground(Pointf position, float radius, Art art, int damage, int duration,
+    Field* ground(Pointf position, float radius, Art art, int damage, int duration,
         const Battle::BattleContactCast& cast = {}, bool follows = false);
+    using Cast = Battle::BattleContactCast;
+    Cast followUp(Art art);
+    int powerOf(Art art) const;
+    void lineStrike(Pointf a, Pointf b, float width, Art art, int power, const Cast& cast);
+    void dischargeSwords(int count);
+    void releaseLotus(int layers);
+    void releaseThunder(bool perfect);
+    void releaseTaiji(Pointf direction, bool counter);
+    void onLanding();
+    void advanceForms();
+    void advanceBoard();
+    void placeStone(Pointf point, const Cast& cast);
+    void triggerBoard();
+    void finishStone(Pointf center, float radius, int power, const Cast& cast);
+    void ignite(Enemy& enemy);
+    void formContact(Enemy& enemy, Art art, bool critical);
+    void afterHealing(int before, int healed);
+    void poisonPulse(Enemy& enemy, bool detonate);
+    void bleedTick(Enemy& enemy, bool detonate);
+    void castBlade(Pointf from, Pointf aim, float range, const Cast& cast);
+    void castBell(const Cast& cast);
+    void castStaff(Enemy& target, const Cast& cast);
+    void castThunder(Enemy& target, const Cast& cast);
+    void castVenom(Enemy& target, Pointf aim, const Cast& cast);
+    void castSun(Pointf aim, float range, const Cast& cast);
+    void castBlood(Pointf aim, float range, const Cast& cast);
+    void castMeridians(Pointf aim, const Cast& cast);
+    void castFlames(Pointf aim, const Cast& cast);
+    void castSwords(Enemy& target, Pointf aim, const Cast& cast);
+    bool flightContact(Missile& shot, Enemy& enemy);
+    void bloom(const Missile& shot, Pointf center);
+    void finishFlight(Missile& shot);
+    void finishGreatSword(Missile& shot);
+    void updateSpecialField(Field& field);
+
+    // Only primary contacts feed other forms. Secondary hits still use the
+    // original battle rules, damage attribution and boss phase gates.
+    bool secondary_{};
+    std::array<Pointf, 2> fistMarks_{};
+    std::array<int, 2> fistTargets_{};
+    int swords_{}, swordGuards_{}, swordVolley_{};
+    std::optional<Pointf> shadow_, previousBlade_, dashBlade_, sunOrigin_;
+    int host_{}, hostHits_{}, poisonCycle_{};
+    Pointf hostPosition_;
+    float poisonTravel_{};
+    std::optional<Pointf> poisonTrail_;
+    int volley_{}, palmSerial_{}, nextBellShield_{};
+    int bellShield_{}, nextBell_{};
+    std::array<int, 32> bellAway_{};
+    int petals_{}, staffCharge_{}, thunderStored_{}, moonArrows_{};
+    std::optional<Field> taiji_;
+    bool sunReady_{}, bloodOath_{};
+    int sunTarget_{}, sunHits_{}, bloodCharge_{}, bloodShield_{}, bloodExpiry_{};
+    int stones_{};
+    std::array<Pointf,3> board_{};
     Techniques links_;
     std::vector<bool> bound_;
     std::vector<int> equipped_;

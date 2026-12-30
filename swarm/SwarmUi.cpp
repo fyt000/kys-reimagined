@@ -283,7 +283,8 @@ ChessInfoCardContent artInfo(const Combat& fight, Art art)
     const auto rank = build.rank(art);
     const bool evolved = build.evolved(art);
     return {std::format("{}   {} 重", evolved ? spec.ultimate : fight.catalog.move(art).Name, rank),
-        std::format("{}\n威力 {}   ·   間隔 {:.2f} 秒", spec.description, build.damage(art,rank),
+        std::format("{}\n威力 {}   ·   間隔 {:.2f} 秒", build.form(art) == Form::None ? spec.description :
+            evolved ? masteryEffect(art, build.form(art)) : formInfo(art, build.form(art)).summary, build.damage(art,rank),
             float(build.cooldown(art,rank))/TickRate), evolved ? gold : context,
         {{.text = "點選查看招式、絕學與戰訣", .tone = PanelTextTone::Context}}};
 }

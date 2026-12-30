@@ -439,7 +439,7 @@ private:
                 return preview({605, 236, 1, 5},
                     std::format("{}   ·   {}", content_.move(hero.start).Name, hero.powerName),
                     std::format("{}\n【{}】{}", art.description, hero.powerName, hero.powerDesc),
-                    context, std::format("{} · {}", art.ultimate, art.bonus));
+                    context, std::format("{} · {}", art.ultimate, masteryEffect(hero.start, Form::None)));
             }
     }
 
@@ -833,7 +833,7 @@ private:
                 continue;
             }
             const auto& inner = content_.inner(art.pair);
-            recipes_[i] = addHint(*this, box, art.ultimate, art.bonus, gold,
+            recipes_[i] = addHint(*this, box, art.ultimate, masteryEffect(Art(i), Form::None), gold,
                 std::format("{} {} 重配{}   ·   查看分支", content_.move(Art(i)).Name, mastery(), inner.Name));
             recipes_[i]->onClick([this,i](UiFlow ui) {
                 return inspectRecipe(ui, content_, Art(i), mastery(), profile_.legacy.knows(secretFor(Art(i))), profile_.studies());

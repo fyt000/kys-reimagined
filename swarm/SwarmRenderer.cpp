@@ -954,6 +954,7 @@ void Renderer::lightScene(const Combat& f)
     }
     for (int i = 0; i < f.bellCount() * (f.build.evolved(Art::Bell) ? 2 : 1); ++i)
     {
+        if (f.looseBell(i)) continue;
         const auto p = f.bellPosition(i, sample_);
         if (sight_.visible(p)) emit(p, Shades[id(Art::Bell)], 81, .32f, 20);
     }
@@ -1104,6 +1105,25 @@ void Renderer::cues(const Game& game)
         ellipse(spark, 9, 7, {}, fade(color, charge));
         ellipse(spark, 2, 2, White, White, 8);
     }
+    if (f.stoneCount())
+    {
+        const auto n = f.stoneCount();
+        const auto tint = shade(Art::Board);
+        for (int i=0; i<n; ++i)
+        {
+            if (!sight_.visible(f.stone(i))) continue;
+            const auto p = project(f.stone(i),camera_);
+            for (int j=i+1; j<n+f.build.evolved(Art::Board); ++j)
+            {
+                const auto end = j == n ? heroPos : f.stone(j);
+                if (!sight_.visible(end)) continue;
+                const auto q = project(end,camera_);
+                line(p,q,14*f.build.stats().size,fade(tint,.15f));
+                line(p,q,2,fade(tint,.85f));
+            }
+            ellipse(p,10,8,tint,i%2 ? White : Color{30,40,50,255},16);
+        }
+    }
     warnings_.clear();
     for (const auto& zone : f.fields)
     {
@@ -1118,6 +1138,19 @@ void Renderer::cues(const Game& game)
             const float heat = phase * phase;
             ellipse(p, zone.radius, zone.radius * .76f, fade({141, 38, 24, 128}, .43f + .42f * heat),
                 fade({103, 25, 22, 102}, .39f + .49f * heat), 48);
+        }
+        else if (zone.effect == GroundEffect::FireLine)
+        {
+            const auto start = project(zone.start,camera_);
+            line(start,p,zone.radius*2,fade(shade(zone.art),.25f));
+            line(start,p,4,fade(Gold,.8f));
+        }
+        else if (zone.effect == GroundEffect::Frost || zone.effect == GroundEffect::SunMark ||
+            zone.effect == GroundEffect::IceCore || zone.effect == GroundEffect::Flower)
+        {
+            const auto tint = shade(zone.art);
+            ellipse(p,zone.radius,zone.radius*.76f,fade(tint,.1f),fade(tint,.19f),40);
+            ring(p,zone.radius,2,fade(tint,.6f));
         }
         else if (zone.art == Art::Taiji)
         {
@@ -1142,6 +1175,21 @@ void Renderer::cues(const Game& game)
         }
         else if (zone.art == Art::Board)
         {
+            if (f.build.form(zone.art) == Form::Hidden)
+            {
+                for (int serial : zone.actors)
+                {
+                    const auto e = std::ranges::find(f.crowd.enemies,serial,&Enemy::serial);
+                    if (e == f.crowd.enemies.end() || !sight_.visible(e->position)) continue;
+                    const auto q = project(sample_.position(*e),camera_);
+                    line(p,q,2,fade(shade(zone.art),.6f));
+                    ellipse(q,7,5,White,Gold,12);
+                }
+                if (zone.sequence && sight_.visible(zone.start))
+                    line(p, project(zone.start, camera_), 2, fade(Gold, .55f));
+                ring(p, 20, 2, White);
+                continue;
+            }
             const auto pattern = f.boardPattern();
             const auto tint = shade(zone.art);
             for (int i = 0; i < pattern.lines; ++i)
@@ -1622,6 +1670,23 @@ void Renderer::groundWaves(const Combat& f)
 
 void Renderer::attacks(const Combat& f)
 {
+    // Keep dash targets and primed hits legible above the crowd.
+    for (const auto& e : f.crowd.enemies)
+    {
+        if (e.bloodMark <= f.frame && e.fireSeed <= f.frame && e.exposedUntil <= f.frame) continue;
+        const auto position = sample_.position(e);
+        const auto p = project(position, camera_) - Pointf{0, e.strong() ? 66.f : 47.f};
+        if (!visible(p) || !sight_.visible(position)) continue;
+        if (e.bloodMark > f.frame)
+        {
+            taper(p + Pointf{-6, 7}, p + Pointf{6, -7}, 4, 1, shade(Art::Blood), White);
+            taper(p + Pointf{6, 7}, p + Pointf{-6, -7}, 4, 1, shade(Art::Blood), White);
+        }
+        if (e.fireSeed > f.frame)
+            ellipse(p + Pointf{9, 0}, 3, 5, Gold, shade(Art::Flames), 8);
+        if (e.exposedUntil > f.frame)
+            ring(p, 9, 2, shade(Art::Meridians));
+    }
     for (const auto& shot : f.missiles)
     {
         if (shot.art == Art::Count) continue;
@@ -1643,10 +1708,19 @@ void Renderer::attacks(const Combat& f)
             vfx(shot.art, true, p, float((f.frame / 2) % look.profile->flight.count) / look.profile->flight.count,
                 std::clamp(shot.radius / 52.f, .50f, .94f), angleOf(shot.velocity));
     }
+    for (int i=0; i<f.storedSwords()+f.swordGuards(); ++i)
+    {
+        const bool ward = i >= f.storedSwords();
+        const float angle = i*Tau/8 + sample_.tick(f.frame) * (ward ? -.035f : .045f);
+        const auto ray = polar(angle);
+        const auto p = project(sample_.position(f.player) + ray*(ward ? 72.f : 48.f),camera_) - Pointf{0,25};
+        taper(p, p+ray*25, 3.5f, .3f, ward ? Gold : shade(Art::Swords), White);
+    }
     const auto n = f.bellCount();
     const int totalBells = n * (f.build.evolved(Art::Bell) ? 2 : 1);
     for (int i = 0; i < totalBells; ++i)
     {
+        if (f.looseBell(i)) continue;
         const auto position = f.bellPosition(i, sample_);
         if (!sight_.visible(position)) continue;
         const auto p = project(position, camera_) - Pointf{0, 20};

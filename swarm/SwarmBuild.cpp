@@ -133,21 +133,12 @@ void Build::remove(Slot slot)
 
 int Build::damage(Art art, int rank) const
 {
-    const auto path = form(art);
-    const int base = Arts[id(art)].damageAt(rank);
-    if (art == Art::Fist && path == Form::Second) return percentOf(base, 100 + Balance::FistDamage);
-    if (art == Art::Swords && path == Form::First) return percentOf(base, 100 - Balance::SwordPenalty);
-    if (art == Art::Flames && path == Form::Second) return percentOf(base, 100 - Balance::FlamePenalty);
-    if (art == Art::Venom && path == Form::Second) return percentOf(base, 100 + Balance::VenomDamage);
-    if (art == Art::Bell && path == Form::First) return percentOf(base, 100 + Balance::BellDamage);
-    if (art == Art::Stars && path == Form::Second) return percentOf(base, 100 + Balance::StarsDamage);
-    return base;
+    return Arts[id(art)].damageAt(rank);
 }
 
 int Build::cooldown(Art art, int rank) const
 {
-    const float rate = stats_.rate * (art == Art::Frost && form(art) == Form::First ? multiplier(Balance::FrostRate) : 1.f);
-    return Arts[id(art)].cooldownAt(rank, rate);
+    return Arts[id(art)].cooldownAt(rank, stats_.rate);
 }
 
 int Build::evolvedCount() const

@@ -581,6 +581,12 @@ private:
             drawImage("chess-magic-icons", f.catalog.move(art).IconID, cell);
             const auto tint = f.build.evolved(art) ? gold : context;
             const bool hot = inspecting(skills_[slot]->interaction());
+            if (const auto count = f.formMeter(art); !count.empty())
+            {
+                const UiRect badge{cell.x,cell.y+23,cell.w,19};
+                ui->fillColor({12,17,24,216},badge.x,badge.y,badge.w,badge.h);
+                centered(count,14,badge,ink);
+            }
             if (hot || f.build.evolved(art)) outline(UiGeometry::inset(cell, -1), hot ? ink : gold);
             if (hot)
             {

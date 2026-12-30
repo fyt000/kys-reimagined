@@ -8,19 +8,12 @@ namespace KysChess::Swarm
 {
 namespace Balance
 {
-inline constexpr int FistReach = 40, FistWidth = 50, FistDamage = 30, FistLifeBonus = 40;
-inline constexpr int SwordPenalty = 10;
-inline constexpr int BladeReach = 30, BladeEcho = 60;
-inline constexpr int VenomRadius = 40, VenomDamage = 50;
-inline constexpr int BellDamage = 50;
-inline constexpr int FrostRate = 30, FrostRadiusPenalty = 10;
-inline constexpr int DragonStrongDamage = 50, DragonWidth = 60;
-inline constexpr int StarsDamage = 60;
-inline constexpr int FlameSpeed = 410, SlowFlameSpeed = 300, FlamePenalty = 10;
-inline constexpr double FlameSlow = (FlameSpeed - SlowFlameSpeed) * 100.0 / FlameSpeed;
-inline constexpr int ThunderRadius = 40, ThunderRadiusPenalty = 20;
-inline constexpr int TaijiRadius = 40, TaijiDamage = 50;
-inline constexpr int BloodReach = 40, BloodExecute = 30, BloodLifeStep = 10, BloodDamageStep = 10, BloodRate = 30;
+inline constexpr int FistShieldCost = 50, FistLifeBonus = 40;
+inline constexpr int StarsShieldCap = 10;
+inline constexpr int FlameSpeed = 410;
+inline constexpr int StaffExtraSteps = 100;
+inline constexpr int BloodLifeStep = 10, BloodDamageStep = 10, BloodRate = 30;
+inline constexpr int BloodCost = 3, BloodLifeFloor = 40, BloodHealCap = 45, BloodShieldCap = 25, BloodRefund = 50;
 inline constexpr int PillThreshold = 30, LowLife = 50, SnowRecovery = 50;
 inline constexpr int SwordmaidenLife = 50, ParryCooldown = 50, RetreatReward = 50;
 }

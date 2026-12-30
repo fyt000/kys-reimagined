@@ -20,6 +20,7 @@ struct Options
     int runs = 1, seconds{}, hero{}, stage{}, tier{}, pressure{};
     std::string policy = "orbit", picks = "first";
     bool allStudies{}, benchmark{};
+    int form{};
 };
 
 struct Timing
@@ -139,6 +140,7 @@ Result simulate(const Options& options, const Expedition& start, const Profile& 
                 }
                 pick = int(best - first);
             }
+            if (options.form && offer->cards[0].gift == Gift::Form) pick = options.form - 1;
             game.choose(pick);
             continue;
         }
@@ -203,6 +205,8 @@ int run(int argc, char** argv)
         ->check(CLI::Range(0, PressureMax));
     app.add_option("--policy", options.policy, "Movement, default orbit")->check(CLI::IsMember({"idle","orbit","kite"}));
     app.add_option("--picks", options.picks, "Card selection, default first")->check(CLI::IsMember({"first","build"}));
+    app.add_option("--form", options.form, "Choose form 1, 2 or 3 for every art (3 unlocks secrets for this simulation)")
+        ->check(CLI::Range(1, 3));
     app.add_flag("--all-studies", options.allStudies, "Enable all character and stage art combinations");
     app.add_flag("--benchmark", options.benchmark, "Warm up and measure game ticks in microseconds");
     CLI11_PARSE(app, argc, argv);
@@ -218,6 +222,7 @@ int run(int argc, char** argv)
     if (!options.seconds) options.seconds = Stages[options.stage].seconds + 90;
     Expedition start{Hero(options.hero), Stage(options.stage), Tier(options.tier), options.seed,
         profile.selectedPage(), profile.legacy, profile.studies(), options.pressure, profile.achievedCount()};
+    if (options.form == id(Form::Hidden)) start.legacy.secrets = (1 << id(Stage::Count)) - 1;
     start.studies.heroes[options.hero] = true;
     start.studies.stages[options.stage] = true;
     if (options.allStudies)

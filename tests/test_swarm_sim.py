@@ -49,6 +49,16 @@ class SwarmSimTests(unittest.TestCase):
                 self.assertEqual(run["ticks"], measured["options"]["seconds"] * measured["tickRate"])
         self.assertEqual(measured, plain)
 
+    def test_form_override_only_selects_the_requested_branch(self):
+        for form in (1, 2, 3):
+            with self.subTest(form=form):
+                batch = self.report("--form", str(form), "--seed", "124", "--picks", "build",
+                                    "--policy", "kite", "--all-studies", "--seconds", "75")
+                self.assertEqual(batch["options"]["form"], form)
+                selected = [art["form"] for art in batch["runs"][0]["arts"] if art["rank"] >= 3]
+                self.assertTrue(selected)
+                self.assertEqual(set(selected), {form})
+
     def test_explicit_profile_is_read_only_and_reset_between_seeds(self):
         stage = dict(bestKills=0, bestSeconds=0, victories=0, bestTier=-1, page=False, courts=0)
         legacy = dict(artifacts=0, secrets=0, deeds=0, ranks=[0] * 12, worn=[-1] * 3,
@@ -80,7 +90,7 @@ class SwarmSimTests(unittest.TestCase):
 
     def test_bad_arguments_and_profiles_fail_without_json(self):
         (self.root / "invalid.json").write_bytes(b"{}")
-        for option, value in (("--runs", "0"), ("--seconds", "0"), ("--seed", "-1"),
+        for option, value in (("--form", "0"), ("--form", "4"), ("--runs", "0"), ("--seconds", "0"), ("--seed", "-1"),
                               ("--pressure", "6"), ("--stage", "-1"), ("--policy", "unknown"),
                               ("--picks", "unknown"), ("--profile", "missing.json"), ("--profile", "invalid.json")):
             with self.subTest(option=option, value=value):

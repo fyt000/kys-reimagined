@@ -502,9 +502,379 @@ TEST_CASE("Every named form remains useful with its matching mastery", "[swarm][
         }
 }
 
+TEST_CASE("SWARM contact-based techniques count once toward Scholar bonuses and achievements", "[swarm][forms][journey]")
+{
+    for (auto path : {Form::First, Form::Second, Form::Hidden})
+    {
+        CAPTURE(path);
+        Techniques links;
+        links.skills.push_back({.name = "試霜", .art = Art::Frost});
+        TestCombat f({.hero = Hero::Scholar}, {}, testCatalog(), std::move(links));
+        f.build.take({Gift::Technique, id(Art::Frost), ArtMax});
+        f.build.take({Gift::Form, id(Art::Frost), id(path)});
+        f.build.take({Gift::Technique, id(Art::Meridians), FormRank});
+        f.refreshBuild();
+        REQUIRE(f.build.activeLinks() == 1);
+        const auto power = f.build.stats().power;
+
+        f.build.take({Gift::Form, id(Art::Meridians), id(Form::First)});
+        f.refreshBuild();
+        CHECK(f.build.activeLinks() == 2);
+        CHECK(f.build.stats().power > power);
+        f.build.take({Gift::Inner, id(Arts[id(Art::Frost)].pair)});
+        f.refreshBuild();
+        f.refreshBuild();
+        CHECK(f.build.activeLinks() == 3);
+        CHECK(f.record.activeLinks == 3);
+
+        f.build.take({Gift::Technique, id(Art::Venom), ArtMax});
+        f.build.take({Gift::Form, id(Art::Venom), id(path)});
+        f.build.take({Gift::Inner, id(Arts[id(Art::Venom)].pair)});
+        f.refreshBuild();
+        Profile profile;
+        const auto reward = profile.settle(f.expedition, Outcome::Victory, f.record);
+        CHECK(reward.achieved[id(Feat::HeroScholarLinks)]);
+        CHECK(reward.achieved[id(Feat::SecretSwimmingFish)]);
+        CHECK(reward.achieved[id(Feat::BuildVenomFrost)]);
+    }
+}
+
+TEST_CASE("SWARM forms keep their own mastery and function before it unlocks", "[swarm][combat][forms]")
+{
+    for (int i = 0; i < id(Art::Count); ++i)
+    {
+        const auto art = Art(i);
+        std::set<std::string_view> rewards;
+        for (auto path : {Form::First, Form::Second, Form::Hidden})
+        {
+            CAPTURE(art, path);
+            REQUIRE(rewards.insert(masteryEffect(art, path)).second);
+            TestCombat f;
+            f.build.take({Gift::Technique, i, FormRank - f.build.rank(art)});
+            f.build.take({Gift::Form, i, id(path)});
+            f.refreshBuild();
+            for (int j = 0; j < 10; ++j) f.crowd.enemies.push_back(testTarget(f, j + 1, polar(j * .6f) * 100));
+            if (art != Art::Fist) f.player.cooldown[id(Art::Fist)] = ticks(15);
+            const auto play = [&] {
+                const int damage = f.player.damage[i];
+                for (int step = 0; step < ticks(5); ++step)
+                {
+                    ++f.frame;
+                    f.beginStep();
+                    f.player.previous = f.player.position;
+                    f.player.position = step < 120 ? Pointf{} : polar(step * .055f) * 60;
+                    f.crowd.index(f.player.position);
+                    if (step == 60) f.guard();
+                    if (f.player.guard) --f.player.guard;
+                    if (step == 90) f.dash();
+                    f.player.landed = f.player.dash && --f.player.dash == 0;
+                    if (step == 150)
+                    {
+                        f.player.held = Counter::Mirror;
+                        f.returnMove();
+                    }
+                    f.advance();
+                }
+                CHECK(f.player.damage[i] > damage);
+            };
+            CHECK_FALSE(f.build.evolved(art));
+            play();
+            f.build.take({Gift::Technique, i, ArtMax - FormRank});
+            f.build.take({Gift::Inner, id(Arts[i].pair)});
+            f.refreshBuild();
+            CHECK(f.build.evolved(art));
+            CHECK(f.build.form(art) == path);
+            play();
+        }
+    }
+}
+
+TEST_CASE("SWARM form payoffs depend on timing and resources", "[swarm][forms][combat]")
+{
+    TestCombat f;
+    auto& enemies = f.crowd.enemies;
+    auto& hero = *f.player.unit;
+    const auto learn = [&](Art art, Form path, bool master = true) {
+        const auto i = id(art);
+        f.build.take({Gift::Technique, i, ArtMax - f.build.rank(art)});
+        f.build.take({Gift::Form, i, id(path)});
+        if (master) f.build.take({Gift::Inner, id(Arts[i].pair)});
+        if (art != Art::Fist) f.player.cooldown[id(Art::Fist)] = ticks(10);
+        f.refreshBuild();
+        enemies.push_back(testTarget(f, 1, {80, 0}));
+        f.crowd.index({});
+    };
+    const auto cast = [&](Art art) {
+        f.player.cooldown[id(art)] = 0;
+        ++f.frame;
+        f.advance();
+    };
+    SECTION("The third punch spends shield and mastery refunds a successful crowd hit")
+    {
+        learn(Art::Fist, Form::Second, false);
+        hero.shield = 20;
+        for (int i = 0; i < 3; ++i) cast(Art::Fist);
+        CHECK(hero.shield == 10);
+        f.build.take({Gift::Inner, id(InnerSkill::Force)});
+        enemies.push_back(testTarget(f, 2, {0, 80}));
+        enemies.push_back(testTarget(f, 3, {-80, 0}));
+        f.crowd.index({});
+        for (int i = 0; i < 3; ++i) cast(Art::Fist);
+        CHECK(hero.shield == 10);
+    }
+    SECTION("A mobile poison cloud never appears on a mastered stationary pool")
+    {
+        learn(Art::Venom, Form::First);
+        for (int i = 0; i < 4; ++i) cast(Art::Venom);
+        REQUIRE(f.fields.size() == 1);
+        CHECK(f.fields.front().effect == GroundEffect::PoisonPool);
+        CHECK_FALSE(f.fields.front().follows);
+        CHECK(f.fields.front().position.x == 80);
+        enemies[0].position = {430, 0};
+        f.crowd.index({});
+        cast(Art::Venom);
+        CHECK(f.fields.front().position.x == 430);
+    }
+    SECTION("A parasite feeds on direct hits and bites a solitary host every third hit")
+    {
+        learn(Art::Venom, Form::Hidden);
+        for (int i = 0; i < 2; ++i) cast(Art::Venom);
+        CHECK(f.hostSerial() == 1);
+        CHECK(f.formMeter(Art::Venom) == "2/3");
+        cast(Art::Venom);
+        CHECK(f.formMeter(Art::Venom) == "0/3");
+        CHECK(f.fields.empty());
+        CHECK(std::ranges::any_of(f.effects, [](const auto& fx) { return fx.kind == Visual::Ring; }));
+    }
+    SECTION("A fallen host passes stored hits to the closest elite even after roster compaction")
+    {
+        learn(Art::Venom, Form::Hidden);
+        cast(Art::Venom);
+        cast(Art::Venom);
+        auto& old = *enemies.front().unit;
+        f.battle.retire(old);
+        enemies.clear();
+        enemies.push_back(testTarget(f, 2, {60, 0}));
+        enemies.push_back(testTarget(f, 3, {-60, 0}));
+        enemies.push_back(testTarget(f, 4, {130, 0}));
+        enemies[1].kind = enemies[2].kind = Kind::Elite;
+        f.crowd.index({});
+        ++f.frame;
+        f.advance();
+        CHECK(f.hostSerial() == 4);
+        CHECK(f.formMeter(Art::Venom) == "2/3");
+        const int hp = enemies[0].unit->vitals.hp;
+        cast(Art::Venom);
+        CHECK(f.formMeter(Art::Venom) == "0/3");
+        CHECK(enemies[0].unit->vitals.hp < hp);
+    }
+    SECTION("Guard empties the lotus in one volley")
+    {
+        learn(Art::Flames, Form::Hidden);
+        cast(Art::Flames);
+        cast(Art::Flames);
+        CHECK(f.fireLayers() == 2);
+        CHECK(f.missiles.empty());
+        f.guard();
+        CHECK(f.fireLayers() == 0);
+        CHECK(f.missiles.size() == 12);
+    }
+    SECTION("A blood oath caps healing and a temporary shield expires even without being hit")
+    {
+        learn(Art::Blood, Form::First, false);
+        hero.vitals.hp = 55;
+        for (int i = 0; i < 7; ++i) cast(Art::Blood);
+        CHECK(hero.vitals.hp == 44);
+        f.restore(80);
+        CHECK(hero.vitals.hp == 49);
+        CHECK(hero.shield == 27);
+        f.frame += ticks(3);
+        f.player.cooldown[id(Art::Blood)] = 30;
+        f.advance();
+        CHECK(hero.shield == 0);
+    }
+    SECTION("Overhealing stores a finisher until an injured target is in front")
+    {
+        learn(Art::Blood, Form::Second);
+        f.restore(40);
+        cast(Art::Blood);
+        CHECK(f.formMeter(Art::Blood) == "40");
+        enemies[0].unit->vitals.hp = 3000;
+        cast(Art::Blood);
+        CHECK(f.formMeter(Art::Blood) == "0");
+    }
+    SECTION("A returning finger does no damage while travelling outward")
+    {
+        learn(Art::Meridians, Form::Hidden);
+        f.manualAim = {1, 0};
+        cast(Art::Meridians);
+        f.player.cooldown[id(Art::Meridians)] = ticks(4);
+        for (int j = 0; j < 40; ++j)
+        {
+            ++f.frame;
+            f.advance();
+        }
+        CHECK(enemies[0].unit->vitals.hp == 10000);
+        for (int j = 0; j < 50; ++j)
+        {
+            ++f.frame;
+            f.advance();
+        }
+        CHECK(enemies[0].unit->vitals.hp < 10000);
+    }
+}
+
+TEST_CASE("SWARM forms spend the right status at the right time", "[swarm][forms][contacts]")
+{
+    using namespace KysChess;
+    const auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試霜, 武功: 寒冰綿掌, 效果: [{類型: 命中禁療減速, 持續幀數: 120}]}
+  - {名稱: 試刀, 武功: 胡家刀法, 效果: [{類型: 命中限時流血, 持續幀數: 120, 層數: 1, 目標層數上限: 3}]}
+  - {名稱: 試毒, 武功: 五毒神掌, 效果: [{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 2}]}
+)"),
+                                       testCatalog());
+    TestCombat f({}, {}, testCatalog(), links);
+    f.crowd.enemies.push_back(testTarget(f, 1, {80, 0}));
+    auto& e = f.crowd.enemies.front();
+    auto& status = e.unit->status;
+    f.crowd.index({});
+    f.player.cooldown.fill(ticks(15));
+    const auto learn = [&](Art art, Form path, bool master = true) {
+        f.build.take({Gift::Technique, id(art), ArtMax - f.build.rank(art)});
+        f.build.take({Gift::Form, id(art), id(path)});
+        if (master) f.build.take({Gift::Inner, id(Arts[id(art)].pair)});
+        f.refreshBuild();
+    };
+    const auto advance = [&](int steps) {
+        for (int i = 0; i < steps; ++i)
+        {
+            ++f.frame;
+            f.beginStep();
+            f.advance();
+        }
+    };
+    const auto cast = [&](Art art) {
+        f.player.cooldown[id(art)] = 0;
+        advance(1);
+        f.player.cooldown[id(art)] = ticks(15);
+    };
+    SECTION("A second wave freezes a target on the ice, standing on the patch does not")
+    {
+        learn(Art::Frost, Form::First);
+        cast(Art::Frost);
+        const int hp = e.unit->vitals.hp;
+        advance(12);
+        CHECK(e.unit->vitals.hp == hp);
+        CHECK(status.has(BattleStatusKind::ColdPoison));
+        CHECK_FALSE(status.has(BattleStatusKind::Ice));
+        cast(Art::Frost);
+        CHECK(status.has(BattleStatusKind::Ice));
+    }
+    SECTION("Shards from the same cast cannot spend the wave's chill")
+    {
+        learn(Art::Frost, Form::Second);
+        cast(Art::Frost);
+        advance(14);
+        CHECK(status.has(BattleStatusKind::ColdPoison));
+        CHECK(f.fields.empty());
+        cast(Art::Frost);
+        CHECK_FALSE(e.chilled());
+        advance(14);
+        REQUIRE(f.fields.size() == 1);
+        CHECK(f.fields.front().effect == GroundEffect::IceCore);
+        advance(4);
+        CHECK(status.has(BattleStatusKind::Ice));
+    }
+    SECTION("The third strike in an occupied pool cashes out poison and the reopened pool reapplies it")
+    {
+        learn(Art::Venom, Form::First);
+        cast(Art::Venom);
+        cast(Art::Venom);
+        REQUIRE(status.has(BattleStatusKind::Poison));
+        const int hp = e.unit->vitals.hp;
+        cast(Art::Venom);
+        CHECK_FALSE(status.has(BattleStatusKind::Poison));
+        CHECK(hp - e.unit->vitals.hp > 300);
+        advance(1);
+        CHECK(status.has(BattleStatusKind::Poison));
+    }
+    SECTION("A natural poison tick consumes the fire seed once and leaves the poison intact")
+    {
+        learn(Art::Venom, Form::First);
+        learn(Art::Flames, Form::Second);
+        cast(Art::Venom);
+        advance(1);
+        REQUIRE(status.has(BattleStatusKind::Poison));
+        f.fields.clear();
+        e.fireSeed = f.frame + ticks(2);
+        advance(32);
+        CHECK(e.fireSeed == 0);
+        CHECK(status.has(BattleStatusKind::Poison));
+        CHECK(f.player.damage[id(Art::Flames)] > 0);
+        REQUIRE(f.fields.size() == 1);
+        CHECK(f.fields.front().effect == GroundEffect::Embers);
+        advance(32);
+        CHECK(f.fields.size() == 1);
+        CHECK(e.fireSeed == 0);
+    }
+    SECTION("The blade spends old stacks at the rim but preserves them in the center")
+    {
+        learn(Art::Blade, Form::First, false);
+        cast(Art::Blade);
+        cast(Art::Blade);
+        REQUIRE(status.find(BattleStatusKind::Bleed));
+        CHECK(status.find(BattleStatusKind::Bleed)->stacks == 2);
+        e.position = {160, 0};
+        f.crowd.index({});
+        cast(Art::Blade);
+        REQUIRE(status.find(BattleStatusKind::Bleed));
+        CHECK(status.find(BattleStatusKind::Bleed)->stacks == 1);
+    }
+    SECTION("Meridian projectiles reserve an opening for a different art")
+    {
+        learn(Art::Meridians, Form::First);
+        cast(Art::Meridians);
+        advance(14);
+        REQUIRE(e.exposedUntil > f.frame);
+        cast(Art::Meridians);
+        advance(14);
+        CHECK(e.exposedUntil > f.frame);
+        const auto crits = f.record.crits;
+        cast(Art::Fist);
+        CHECK(f.record.crits == crits + 1);
+        CHECK(e.exposedUntil == 0);
+    }
+    SECTION("Greatsword chases the first ordinary enemy without needing mastery")
+    {
+        learn(Art::Swords, Form::First, false);
+        cast(Art::Swords);
+        advance(12);
+        const int hp = e.unit->vitals.hp;
+        REQUIRE(hp < 10000);
+        advance(90);
+        CHECK(e.unit->vitals.hp < hp);
+    }
+    SECTION("Placing stones cannot spend their own critical trigger")
+    {
+        learn(Art::Board, Form::Second);
+        e.exposedUntil = ticks(5);
+        cast(Art::Board);
+        REQUIRE(f.record.crits == 1);
+        REQUIRE(f.fields.size() == 2);
+        CHECK(f.fields.front().life > 0);
+        e.exposedUntil = ticks(5);
+        const auto before = f.player.damage[id(Art::Board)];
+        cast(Art::Fist);
+        CHECK(f.player.damage[id(Art::Board)] > before);
+        advance(1);
+        CHECK(f.fields.empty());
+    }
+}
+
 TEST_CASE("Swarm branches change the direction, timing and behavior of attacks", "[swarm][journey][combat]")
 {
-    SECTION("Sword fans, rear guard and the hidden ring")
+    SECTION("A greatsword, a second origin or a reserve released on guard")
     {
         for (auto form : {Form::First, Form::Second, Form::Hidden})
         {
@@ -515,9 +885,24 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
             f.crowd.index({});
             f.frame = 1;
             f.advance();
-            const auto backward = std::ranges::count_if(f.missiles, [](const auto& shot) { return shot.velocity.x < 0; });
-            CHECK(f.missiles.size() == (form == Form::First ? 5 : form == Form::Second ? 6 : 11));
-            CHECK(backward == (form == Form::First ? 0 : form == Form::Second ? 3 : 4));
+            REQUIRE(f.missiles.size() == (form == Form::Second ? 3 : 1));
+            if (form == Form::First)
+            {
+                CHECK(f.missiles[0].flight == Flight::GreatSword);
+                CHECK(f.missiles[0].extra == 2);
+            }
+            if (form == Form::Second)
+            {
+                CHECK(f.missiles.front().position.y != f.missiles.back().position.y);
+                CHECK(f.missiles.back().flight == Flight::CrossSword);
+            }
+            if (form == Form::Hidden)
+            {
+                CHECK(f.storedSwords() == 2);
+                f.guard();
+                CHECK(f.storedSwords() == 0);
+                CHECK(f.missiles.size() == 3);
+            }
         }
     }
     SECTION("Returning split shots and the landing reset coexist with a manuscript")
@@ -536,7 +921,8 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
         for (const auto& shot : f.missiles)
         {
             CHECK(shot.returning);
-            CHECK(shot.split);
+            CHECK_FALSE(shot.split);
+            CHECK(shot.flight == Flight::Outward);
             CHECK(shot.pierce == 11);
         }
         f.player.landed = true;
@@ -1451,78 +1837,86 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
         learn(Art::Sun, Form::Second);
         enemies = {testTarget(f, 1, {0, 80}), testTarget(f, 2, {320, 0}), testTarget(f, 3, {430, 0})};
         enemies[1].kind = Kind::Elite;
-        f.player.cooldown[id(Art::Sun)] = ticks(.3f);
-        advance(ticks(.3f));
+        advance(ticks(.5f)-1);
+        CHECK(f.player.damage[id(Art::Sun)] == 0);
+        advance(1);
         CHECK(f.sunCharge() == 1);
         CHECK(f.missiles.empty());
         CHECK(enemies[0].unit->vitals.hp == 10000);
         CHECK(enemies[1].unit->vitals.hp < 10000);
         CHECK(enemies[2].unit->vitals.hp < 10000);
-        REQUIRE(f.fields.size() == 3);
-        CHECK(f.fields[0].position.x < f.fields[1].position.x);
-        CHECK(f.fields[1].position.x < f.fields[2].position.x);
+        REQUIRE(f.fields.size() == 6);
+        CHECK(std::ranges::count(f.fields,GroundEffect::SunMark,&Field::effect) == 3);
+        CHECK(f.fields[0].position.x < f.fields[2].position.x);
         f.player.previous = {-1, 0};
         f.player.cooldown[id(Art::Sun)] = 0;
         const int before = enemies[1].unit->vitals.hp;
         advance(1);
         CHECK(f.sunCharge() == 0);
-        CHECK(enemies[1].unit->vitals.hp < before);
-        CHECK(f.fields.size() == 3);
+        CHECK(enemies[1].unit->vitals.hp == before);
+        CHECK(f.player.cooldown[id(Art::Sun)] == 0);
     }
-    SECTION("A wounded blade can cut behind and heal once per stroke, leaving both flanks exposed")
+    SECTION("Blood marks only pay out when crossed on landing")
     {
         learn(Art::Blood, Form::Hidden);
-        f.player.unit->vitals.hp = f.build.stats().life / 2;
-        const int before = f.player.unit->vitals.hp;
-        enemies = {testTarget(f, 1, {90, 0}), testTarget(f, 2, {-100, 0}), testTarget(f, 3, {0, 110})};
-        enemies[0].unit->vitals.hp = 1;
+        f.player.unit->vitals.hp = 50;
+        enemies = {testTarget(f, 1, {90, 0}), testTarget(f, 2, {-100, 0})};
         advance(1);
-        CHECK_FALSE(enemies[0].unit->alive);
-        const int damage = f.build.damage(Art::Blood, ArtMax);
-        CHECK(10000 - enemies[1].unit->vitals.hp >= damage * 3 / 2);
-        CHECK(enemies[2].unit->vitals.hp == 10000);
-        CHECK(f.player.unit->vitals.hp == before + 4);
-        CHECK(std::ranges::count(f.effects, Visual::Cleave, &Effect::kind) == 2);
+        CHECK(enemies[0].bloodMark > f.frame);
+        CHECK(enemies[1].unit->vitals.hp == 10000);
+        CHECK(f.player.unit->vitals.hp == 50);
+        const int hp = enemies[0].unit->vitals.hp;
+        f.dash();
+        f.player.position = {170,0};
+        f.player.landed = true;
+        advance(1);
+        CHECK(enemies[0].unit->vitals.hp < hp);
+        CHECK(enemies[0].bloodMark == 0);
+        CHECK(f.player.unit->vitals.hp == 54);
     }
-    SECTION("A board captures the occupied lines only at closing time")
+    SECTION("Eight-way capture uses occupied positions and shares the targets between both boards")
     {
-        for (const auto path : {Form::Second, Form::Hidden})
-        {
-            TestCombat board;
-            board.player.cooldown[id(Art::Fist)] = ticks(10);
-            board.build.take({Gift::Technique, id(Art::Board), ArtMax});
-            board.build.take({Gift::Form, id(Art::Board), id(path)});
-            board.build.take({Gift::Inner, id(InnerSkill::Insight)});
-            auto& stones = board.crowd.enemies;
-            stones = {testTarget(board, 1, {320, 0}), testTarget(board, 2, {320, 100}), testTarget(board, 3, {410, 90})};
-            board.crowd.index({});
-            const int delay = ticks(path == Form::Second ? .25f : .5f);
-            for (int i = 0; i < delay; ++i) board.advance();
-            REQUIRE(board.fields.size() == 2);
-            CHECK(board.player.damage[id(Art::Board)] == 0);
-            board.advance();
-            CHECK(board.fields.empty());
-            CHECK(stones[0].unit->vitals.hp < 10000);
-            CHECK(stones[1].unit->vitals.hp < 10000);
-            CHECK((stones[2].unit->vitals.hp < 10000) == (path == Form::Hidden));
-        }
+        learn(Art::Board, Form::Hidden);
+        enemies = {testTarget(f, 1, {100,0}), testTarget(f,2,{120,90}), testTarget(f,3,{250,95})};
+        advance(ticks(.5f));
+        REQUIRE(f.fields.size() == 2);
+        CHECK(f.fields[0].actors.size() + f.fields[1].actors.size() == 3);
+        CHECK(f.player.damage[id(Art::Board)] == 0);
+        advance(1);
+        CHECK(f.fields.empty());
+        for (auto& enemy : enemies) CHECK(enemy.unit->vitals.hp < 10000);
     }
-    SECTION("Two dragon crests sweep out from the cast point and each pushes a body only once")
+    SECTION("Fast stones hold their attack until a critical hit")
+    {
+        learn(Art::Board, Form::Second);
+        enemies = {testTarget(f, 1, {320,0}), testTarget(f,2,{320,100})};
+        advance(1);
+        REQUIRE(f.fields.size() == 2);
+        CHECK(f.fields[0].effect == GroundEffect::Stone);
+        CHECK(enemies[1].unit->vitals.hp == 10000);
+        f.build.take({Gift::Technique,id(Art::Staff),3});
+        f.build.take({Gift::Form,id(Art::Staff),id(Form::Hidden)});
+        f.build.take({Gift::Inner,id(InnerSkill::Precision),3});
+        f.build.take({Gift::Trait,id(Trait::Hawk)});
+        advanceWhile([&]{ return !f.fields.empty(); },ticks(6),[&]{advance(1);});
+        CHECK(f.record.crits > 0);
+        CHECK(enemies[1].unit->vitals.hp < 10000);
+    }
+    SECTION("An evolved outward palm sweeps back after the first crest finishes")
     {
         learn(Art::Dragon, Form::Second);
-        enemies = {testTarget(f, 1, {240, 0}), testTarget(f, 2, {-300, 0}), testTarget(f, 3, {300, 170})};
+        enemies = {testTarget(f, 1, {240, 0}), testTarget(f, 2, {-300, 0}), testTarget(f, 3, {320, 65})};
         advance(1);
-        REQUIRE(f.palms.size() == 2);
-        CHECK(f.missiles.empty());
+        REQUIRE(f.palms.size() == 1);
         CHECK(f.player.damage[id(Art::Dragon)] == 0);
-        f.player.position = {0, 200};
         advance(ticks(.25f));
         CHECK(f.palms[0].radius() == 237.5f);
-        CHECK(enemies[0].momentum.x == 16);
+        CHECK(enemies[0].momentum.x > 0);
         CHECK(enemies[2].unit->vitals.hp == 10000);
-        advance(ticks(.5f));
-        CHECK(f.palms.empty());
-        CHECK(enemies[0].momentum.x == 32);
+        advance(ticks(.25f));
+        REQUIRE(f.palms.size() == 2);
+        CHECK(f.palms.back().returning);
+        CHECK(f.palms.back().forward.x < 0);
         CHECK(enemies[1].unit->vitals.hp == 10000);
         CHECK(enemies[2].unit->vitals.hp < 10000);
     }

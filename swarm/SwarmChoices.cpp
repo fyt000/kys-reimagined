@@ -58,11 +58,13 @@ GiftText describe(const Combat& fight, const Build& projected, Choice choice, So
         const auto& spec = Arts[i];
         const auto rank = build.rank(art);
         const auto next = projected.rank(art);
+        const auto path = build.form(art);
         const bool mastered = build.evolved(art);
         const bool evolve = projected.evolved(art);
         return {mastered ? "精進絕學" : evolve ? "悟出絕學" : rank < FormRank && next >= FormRank ? "可選招式分支" : rank ? "精進武學" : "新武學",
             mastered ? spec.ultimate : content.move(art).Name, skillImage(content.move(art)),
-            spec.description, {}, evolve ? gold : context};
+            path == Form::None ? spec.description : std::format("【{}】{}", formInfo(art, path).name, formInfo(art, path).summary),
+            {}, evolve ? gold : context};
     }
     case Gift::Inner:
     {
@@ -314,7 +316,7 @@ public:
         });
         const bool treasures = std::ranges::all_of(options, [](Choice option) { return option.gift == Gift::Treasure; });
         if (first == Gift::Trait) height_ = 300;
-        else if (first == Gift::Form) height_ = 274;
+        else if (first == Gift::Form) height_ = 356;
         else if (treasures) height_ = 242;
         else if (!hasDetails) height_ = 282;
         gridHeight_ = height_ + (hasDetails ? 58 : 0);
@@ -683,9 +685,9 @@ private:
         }
         if (evolved)
         {
-            label(spec.ultimate, 17, band.x+66, band.y+10, gold);
-            alignRight(game_.fight().build.evolved(art) ? "已領悟" : "新領悟", 15, band.x+band.w-12, band.y+11, gold);
-            label(spec.bonus, 16, band.x+66, band.y+35, ink, band.w-78, 2, 4);
+            label(spec.ultimate, 17, band.x+66, band.y+5, gold);
+            alignRight(game_.fight().build.evolved(art) ? "已領悟" : "新領悟", 15, band.x+band.w-12, band.y+6, gold);
+            label(masteryEffect(art, next.form(art)), 16, band.x+66, band.y+26, ink, band.w-78, 3, 2);
             return;
         }
         const bool both = !inner && !rank && next.matches(art, harmony.inner);
@@ -807,7 +809,15 @@ private:
             else drawChanges(card, metrics);
             return;
         }
-        if (art || choice.gift == Gift::Form) drawArtMetrics(f.build, card.result, Art(choice.key), metrics);
+        if (choice.gift == Gift::Form)
+        {
+            const auto& form = formInfo(Art(choice.key), Form(choice.ranks));
+            insetPanel(pair, gold);
+            label(std::format("絕學 · {}", Arts[choice.key].ultimate), 16, pair.x+12, pair.y+8, gold);
+            label(form.mastery, 16, pair.x+12, pair.y+30, ink, pair.w-24, 3, 2);
+            return;
+        }
+        if (art) drawArtMetrics(f.build, card.result, Art(choice.key), metrics);
         else drawChanges(card, metrics);
         if (art || inner) partnership(card, choice, pair);
     }

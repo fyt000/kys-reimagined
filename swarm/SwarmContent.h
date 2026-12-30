@@ -107,7 +107,6 @@ struct ArtInfo
     const char* description;
     InnerSkill pair;
     const char* ultimate;
-    const char* bonus;
     float delay;
     int power;
 
@@ -116,22 +115,22 @@ struct ArtInfo
 };
 
 inline constexpr Table<Art, ArtInfo> Arts{{
-    {"野球拳", "近戰震擊", "近身連打兩拳，第三拳震遍四周，威力翻倍", InnerSkill::Force, "一拳破陣", "重拳在目標身上再爆發一次", .56f, 31},
-    {"獨孤九劍", "加速穿透", "劍氣蓄勢加速貫敵，出招獲得劍意護身", InnerSkill::Haste, "萬劍歸宗", "劍氣折返，再斬一次", .82f, 24},
-    {"胡家刀法", "環身橫斬", "回身橫斬，擊傷時疊加流血", InnerSkill::Reach, "飛狐踏雪", "刀光連斬兩圈", 1.08f, 32},
-    {"五毒神掌", "投擲毒瘴", "投出毒球落地成瘴，毒傷依敵人當前生命計算", InnerSkill::Toad, "萬毒歸心", "瘴氣隨身，劇毒傷害加倍", 1.18f, 14},
-    {"六脈神劍", "彈射指勁", "指力扇射並於命中後彈射鄰敵", InnerSkill::Volley, "六脈齊發", "每道指力分裂追擊並多彈射一次", .94f, 22},
-    {"銀索金鈴", "繞身護環", "金鈴繞身飛舞，撞擊沿途敵人", InnerSkill::Tenacity, "玉女天羅", "外圈多一重逆旋金鈴", .24f, 18},
-    {"寒冰綿掌", "寒潮控場", "寒氣擴散並迸射冰屑，減速且封住療傷", InnerSkill::Precision, "冰封千里", "凝霜定身，寒氣範圍擴大", 1.42f, 24},
-    {"降龍十八掌", "擊退掌浪", "扇形掌浪掃退群敵，三重起出招累積戰意", InnerSkill::Vitality, "亢龍有悔", "第一道掌浪後再發一掌", 1.22f, 46},
-    {"吸星大法", "聚敵吸血", "牽引四周敵人，吸取生命", InnerSkill::Magnet, "星河倒轉", "吸取後震散敵人及飛矢", 1.72f, 32},
-    {"火焰刀法", "弧刃火海", "揮出迴旋烈焰弧刃，掃過大片敵群", InnerSkill::SacredFire, "燎原千里", "飛刀沿途留下火海", 1.32f, 26},
-    {"打狗棒法", "彈跳連擊", "棍影在近敵間連擊，逐次增傷", InnerSkill::Precision, "天下無狗", "跳躍次數翻倍，末擊爆裂", .94f, 26},
-    {"雷震劍法", "強敵天雷", "落雷優先轟擊強敵，引發衝擊波", InnerSkill::Fortune, "九霄雷動", "三道落雷連環轟擊", 1.38f, 48},
-    {"太極拳", "化勁反震", "拳圈牽敵，化去飛矢增強收勢時的反震", InnerSkill::Step, "陰陽相生", percentageText<"反震增傷 #%，每化一矢回復兩點生命，至多六點", Balance::TaijiDamage>.data(), 1.75f, 28},
-    {"一陽指", "蓄力貫穿", "指勁貫穿一線，站定 0.6 秒後威力翻倍", InnerSkill::Force, "烈陽穿雲", "蓄滿時沿指路接連引爆三處", 1.10f, 40},
-    {"血刀大法", "殘血弧斬", percentageText<"向前弧斬，每損 #% 生命，威力增加 #%", Balance::BloodLifeStep, Balance::BloodDamageStep>.data(), InnerSkill::Breath, "浴血重生", "每刀傷敵回復兩點生命，斬殺再回兩點", .98f, 42},
-    {"棋盤招式", "佈子延爆", "在敵腳下布子，半秒後沿十字棋路截殺", InnerSkill::Insight, "天地雙劫", "同時在自己腳下再布一局", 1.38f, 54},
+    {"野球拳", "近戰震擊", "近身連打兩拳，第三拳震遍四周，威力翻倍", InnerSkill::Force, "一拳破陣", .56f, 31},
+    {"獨孤九劍", "加速穿透", "劍氣蓄勢加速貫敵，出招獲得劍意護身", InnerSkill::Haste, "萬劍歸宗", .82f, 24},
+    {"胡家刀法", "環身橫斬", "回身橫斬，擊傷時疊加流血", InnerSkill::Reach, "飛狐踏雪", 1.08f, 32},
+    {"五毒神掌", "投擲毒瘴", "投出毒球落地成瘴，毒傷依敵人當前生命計算", InnerSkill::Toad, "萬毒歸心", 1.18f, 14},
+    {"六脈神劍", "彈射指勁", "指力扇射並於命中後彈射鄰敵", InnerSkill::Volley, "六脈齊發", .94f, 22},
+    {"銀索金鈴", "繞身護環", "金鈴繞身飛舞，撞擊沿途敵人", InnerSkill::Tenacity, "玉女天羅", .24f, 18},
+    {"寒冰綿掌", "寒潮控場", "寒氣擴散並迸射冰屑，減速且封住療傷", InnerSkill::Precision, "冰封千里", 1.42f, 24},
+    {"降龍十八掌", "擊退掌浪", "扇形掌浪掃退群敵，三重起出招累積戰意", InnerSkill::Vitality, "亢龍有悔", 1.22f, 46},
+    {"吸星大法", "聚敵吸血", "牽引四周敵人，吸取生命", InnerSkill::Magnet, "星河倒轉", 1.72f, 32},
+    {"火焰刀法", "弧刃火海", "揮出迴旋烈焰弧刃，掃過大片敵群", InnerSkill::SacredFire, "燎原千里", 1.32f, 26},
+    {"打狗棒法", "彈跳連擊", "棍影在近敵間連擊，逐次增傷", InnerSkill::Precision, "天下無狗", .94f, 26},
+    {"雷震劍法", "強敵天雷", "落雷優先轟擊強敵，引發衝擊波", InnerSkill::Fortune, "九霄雷動", 1.38f, 48},
+    {"太極拳", "化勁反震", "拳圈牽敵，化去飛矢增強收勢時的反震", InnerSkill::Step, "陰陽相生", 1.75f, 28},
+    {"一陽指", "蓄力貫穿", "指勁貫穿一線，站定 0.6 秒後威力翻倍", InnerSkill::Force, "烈陽穿雲", 1.10f, 40},
+    {"血刀大法", "殘血弧斬", percentageText<"向前弧斬，每損 #% 生命，威力增加 #%", Balance::BloodLifeStep, Balance::BloodDamageStep>.data(), InnerSkill::Breath, "浴血重生", .98f, 42},
+    {"棋盤招式", "佈子延爆", "在敵腳下布子，半秒後沿十字棋路截殺", InnerSkill::Insight, "天地雙劫", 1.38f, 54},
 }};
 
 enum class Combo

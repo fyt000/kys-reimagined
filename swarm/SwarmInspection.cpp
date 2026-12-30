@@ -208,7 +208,7 @@ public:
         std::vector<Note> path{
             Note{Icon::Sword, gold, move.Name, std::format("{} 重",mastery), spec.description, false, move.IconID},
             Note{Icon::Cultivation, context, inner.Name, "一重", InnerSkills[id(spec.pair)].description, false, inner.IconID},
-            Note{Icon::Ultimate, positive, spec.ultimate, "絕學", spec.bonus}
+            Note{Icon::Ultimate, positive, spec.ultimate, "絕學", masteryEffect(art, Form::None)}
         };
         const auto& harmony = Harmonies[id(art)];
         if (studies.allows(harmony.need))
@@ -240,7 +240,7 @@ public:
                 branches.push_back({Icon::Lock, muted, "未傳之式", "祕傳",
                     std::format("前往{}，解開隱聞並尋訪無名祠。", Stages[id(secretFor(art))].name)});
             else branches.push_back({formIcon(art,form), form == Form::Hidden ? exclusive : context, branch.name,
-                form == Form::First ? "第一式" : form == Form::Second ? "第二式" : "祕傳", branch.effect});
+                form == Form::First ? "第一式" : form == Form::Second ? "第二式" : "祕傳", std::format("{}\n絕學 · {}", branch.effect, branch.mastery)});
         }
         notes(*addChild<ChessInspectorBody>(), {682,272,402,274}, branches, 42);
         auto* back = addChild<Button>("返回", UiRect{970,146,138,46}, 18, false, Icon::Left);
@@ -440,7 +440,7 @@ private:
                 const bool evolved = build_.evolved(match);
                 const auto recipe = std::format("{} {} 重  ＋  {}", content_.move(match).Name, build_.masteryRank(), inner);
                 progress_.push_back({Icon::Ultimate, evolved ? positive : gold, spec.ultimate,
-                    evolved ? fight_.build.evolved(match) ? "已領悟" : "新領悟" : "絕學", std::format("{}\n{}", recipe, spec.bonus)});
+                    evolved ? fight_.build.evolved(match) ? "已領悟" : "新領悟" : "絕學", std::format("{}\n{}", recipe, masteryEffect(match,build_.form(match)))});
                 if (alternate && (isArt || harmony.inner == InnerSkill(key)))
                 {
                     const bool active = build_.harmonious(match);
