@@ -72,16 +72,22 @@ enum class Feat
     BuildQuadMastery, BuildAllHarmonies, BuildFullSuit, BuildPairingWin, BuildArsenalFull,
     BuildNoDash, BuildNoReroll, BuildSpeedLevel, BuildThunderDragon, BuildVenomFrost,
     BuildSwordBlade, BuildBoardTaiji, BuildAllSecrets, BuildAllQuests,
-    // Secrets (82..99) — 18 clue-only hidden & homage feats.
+    // Secrets (82..107) — append only, to preserve saved progress.
     SecretFistOnly, SecretInnRare, SecretLowAptitude, SecretBlindMap, SecretThunderIsle, SecretFullHarmony,
     SecretSwimmingFish, SecretAzureDragon, SecretIronHeart, SecretGrassroots,
     SecretPoetryBlade, SecretParryTrio, SecretForgeReborn, SecretPocketCat,
     SecretZenMaster, SecretSunflower, SecretTaixuan, SecretBloodCity,
+    SecretFoshan, SecretDream, SecretEscort, SecretPrequel,
+    SecretStars, SecretPassage, SecretTower, SecretCaptures,
     Count
 };
-static_assert(static_cast<int>(Feat::Count) == 100);
 constexpr int LegacyFeatCount = 12;
-constexpr float FeatXpBonusStep = .005f; // +0.5% XP per completed feat (+50% at 100/100).
+constexpr int V4FeatCount = 100;
+constexpr int V5FeatCount = 104;
+static_assert(static_cast<int>(Feat::SecretFoshan) == V4FeatCount);
+static_assert(static_cast<int>(Feat::SecretStars) == V5FeatCount);
+constexpr float FeatXpBonusStep = .005f;
+constexpr int FengGuardCount = 4;
 
 constexpr int id(auto key) { return static_cast<int>(key); }
 
@@ -311,16 +317,17 @@ struct PageInfo
     const char* name;
     const char* passage;
     const char* technique;
+    const char* signature = "";
 };
 
 inline constexpr Table<Stage, PageInfo> Pages{{
     {"踏葉回風", "一葉只容半足。借那半足之力，轉身便是千山。", "輕功落地時放出劍氣，震退周圍敵人。"},
-    {"落英飛袖", "她將笛中末一聲藏進花枝，春來時，滿谷皆是回音。", "每六秒環射十二道穿透指勁。"},
+    {"落英飛袖", "她將笛中末一聲藏進花枝，春來時，滿谷皆是回音。", "每六秒環射十二道穿透指勁。", "南宋篇 · 遊客"},
     {"穿雲劍意", "石階盡頭沒有劍，只有一道從山腳劃上來的白痕。", "飛彈多穿透 3 人，對強敵增傷 15%。"},
-    {"寒江凝雪", "雪落無聲。刀鋒將及眉睫之際，江水停了一息。", "受傷時凍結附近小兵 1 秒，消去近身飛矢。"},
-    {"地火不熄", "爐中藏著一盞未熄的燈。守爐人說，那是回家的路。", percentageText<"生命低於 #% 時，每 3 秒回復 4 點並放出火環。", Balance::LowLife>.data()},
+    {"寒江凝雪", "雪落無聲。刀鋒將及眉睫之際，江水停了一息。", "受傷時凍結附近小兵 1 秒，消去近身飛矢。", "清朝篇 · killer-G"},
+    {"地火不熄", "爐中藏著一盞未熄的燈。守爐人說，那是回家的路。", percentageText<"生命低於 #% 時，每 3 秒回復 4 點並放出火環。", Balance::LowLife>.data(), "元明篇 · 南宮夢"},
     {"無字訣", "你把名字留在空白處。紙上墨影，終於散去。", "武學只需四重，配合對應內功即可悟出絕學。"},
-    {"塞外長風", "孤城一夜，雁陣三回。", "輕功落地時消去周圍飛矢。"},
+    {"塞外長風", "孤城一夜，雁陣三回。", "輕功落地時消去周圍飛矢。", "北宋篇 · 飛蟲王"},
     {"空山鐘響", "鐘聲歇處，塵埃落定。", "每八秒震退近敵，並令小兵暈眩一秒。"},
 }};
 
@@ -512,7 +519,7 @@ inline constexpr Table<Feat, FeatInfo> Feats{{
     {"遍訪無名", "解開全部八境隱聞並入祠", 8, FeatGroup::Builds},
     {"義薄雲天", "完成全部六條江湖帖", 6, FeatGroup::Builds},
 
-    // --- Secrets (82..99) — Hidden Achievements & Homage Easter Eggs ---
+    // --- Secrets — Hidden Achievements & Homage Easter Eggs ---
     // 1996 金庸群俠傳 (河洛工作室)
     {"十重返璞", "以小蝦米僅憑野球拳一門武學破卷", 1, FeatGroup::Secrets,
         "初出茅廬只會一拳，不借他法，空揮千遍方成神技。",
@@ -571,6 +578,31 @@ inline constexpr Table<Feat, FeatInfo> Feats{{
     {"連城浴血", percentageText<"修習血刀大法並在生命低於 #% 時擊敗夢主", Balance::LowLife>.data(), 1, FeatGroup::Secrets,
         "握血刀而立絕境，半血未滿猶斬夢主。",
         "雪谷寒牢煉就神照，浴血方見連城真意。"},
+    // 鐵血丹心 MODs
+    {"佛山封神", "同局擊敗四名鳳府家丁", FengGuardCount, FeatGroup::Secrets,
+        "胡斐辭祠禮，西北門釘下護體。",
+        "《金庸水滸傳》首戰，勝家丁者封神。"},
+    {"笑夢遊記", "尋回四朝署名的殘卷", 4, FeatGroup::Secrets,
+        "雁門、落英、地火、雪嶺，卷末尋人。",
+        "小小豬點名，四朝的製作人總算到齊。"},
+    {"群魔亂舞", "宗師以上在嵩山古道通過鎮魂鐘並寄回兩件裝備", 1, FeatGroup::Secrets,
+        "宗師登嵩山，武當鐘響，兩趟鏢。",
+        "《再戰江湖》武當這趟鏢，又來了？"},
+    {"前傳雙匠", "淬鍊裝備後再訪另一座蓮池", 1, FeatGroup::Secrets,
+        "兵刃淬過火，第二池水好煉丹。",
+        "《金庸群俠前傳》孔八拉鍛兵，林廚子煉藥。"},
+    {"森羅萬象", "在聽雨竹林破一百單八星陣", 1, FeatGroup::Secrets,
+        "竹林南池以南，守星三息。",
+        "《金庸水滸傳》一百單八星，天魁一人盡得眾長。"},
+    {"石板藏拳", "在嵩山古道勝過小蝦米的野球拳", 1, FeatGroup::Secrets,
+        "嵩山日出處，踏石左、右、左。",
+        "《蒼龍逐日》大功坊，羅漢拳譜換野球拳。"},
+    {"笑夢魔塔", "集齊五嶽印，登上魔塔十五層擊敗東方不敗", 1, FeatGroup::Secrets,
+        "地火日落處，從北順時繞卦一周。",
+        "《笑夢遊記》元明篇，十五層上再會東方。"},
+    {"七擒七縱", "在雁門孤塞七擒南蠻王", 1, FeatGroup::Secrets,
+        "孤塞北盡，飛雁落七星。",
+        "《再破菠蘿》七擒孟獲，這回可服了？"},
 }};
 
 constexpr Hero heroReward(Feat feat)

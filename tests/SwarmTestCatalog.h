@@ -27,6 +27,8 @@ inline ChessGameContentData swarmTestData()
     };
     for (const auto& hero : Heroes) role(hero.name);
     for (const auto& stage : Stages) role(stage.bossRole);
+    for (const auto& fight : HiddenFights)
+        if (fight.feat != Feat::Count) role(fight.foe.role);
     for (const auto& sect : Sects)
     {
         for (auto name : sect.ranks) role(name);

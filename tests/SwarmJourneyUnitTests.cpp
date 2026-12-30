@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <ranges>
 #include <set>
 
 using namespace KysChess::Swarm;
@@ -1329,7 +1330,7 @@ TEST_CASE("Swarm migrates six-stage profiles without discarding equipment or gra
         auto migrated = read(old);
         REQUIRE(migrated);
         CHECK(save.contents() == old);
-        CHECK(migrated->version == 4);
+        CHECK(migrated->version == Profile::Version);
         CHECK(migrated->victories == 1);
         CHECK(migrated->perks[id(Perk::Destiny)] == 2);
         CHECK(migrated->feats[id(Feat::Hunter)] == 319);
@@ -1922,7 +1923,7 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
     }
 }
 
-TEST_CASE("Swarm migrates v3 saves with 12 feats to v4 with 100 feats", "[swarm][journey]")
+TEST_CASE("Swarm migrates v3 saves with 12 feats", "[swarm][journey]")
 {
     SaveFile save;
     std::filesystem::create_directories(save.path.parent_path());
@@ -1951,7 +1952,7 @@ TEST_CASE("Swarm migrates v3 saves with 12 feats to v4 with 100 feats", "[swarm]
     std::ofstream(save.path) << v3;
     const auto migrated = loadProfile(save.path);
     REQUIRE(migrated);
-    CHECK(migrated->version == 4);
+    CHECK(migrated->version == Profile::Version);
     CHECK(migrated->insight == 210);
     CHECK(migrated->pressureLimit == 2);
     CHECK(migrated->pressure == 1);
@@ -1968,9 +1969,616 @@ TEST_CASE("Swarm migrates v3 saves with 12 feats to v4 with 100 feats", "[swarm]
     CHECK(reloaded->feats == migrated->feats);
 }
 
-TEST_CASE("Swarm 100 achievements unlock all 8 hidden heroes, Easter eggs and global XP bonus", "[swarm][journey]")
+TEST_CASE("The Foshan challenge requires the right hero, stage and a deliberate refusal", "[swarm][journey][encounters]")
 {
-    REQUIRE(id(Feat::Count) == 100);
+    for (const auto run : {Expedition{.hero = Hero::Fox, .stage = Stage::Peach},
+        Expedition{.hero = Hero::Fox, .stage = Stage::Snow}, Expedition{.stage = Stage::Peach}})
+    {
+        CAPTURE(run.hero, run.stage);
+        TestGame game(run);
+        auto& f = game.combat();
+        f.world.openShrine();
+        enter(game, Source::Shrine);
+        if (run.hero == Hero::Fox && run.stage == Stage::Peach)
+        {
+            REQUIRE(f.world.hiddenSite());
+            CHECK_FALSE(f.hiddenMark());
+            game.choose(0);
+            f.player.position = *f.world.hiddenSite();
+            nextStep(game, {.guard = true});
+            CHECK_FALSE(f.hiddenMark());
+        }
+        else
+        {
+            CHECK_FALSE(f.hiddenMark());
+            REQUIRE(game.passEquipment());
+        }
+        CHECK_FALSE(f.secretFound);
+        CHECK(std::ranges::count(f.crowd.enemies, Kind::FengGuard, &Enemy::kind) == 0);
+    }
+}
+
+TEST_CASE("Foshan's first battle hides behind the Fox declining the Peach shrine", "[swarm][journey][encounters]")
+{
+    TestGame game({.hero = Hero::Fox, .stage = Stage::Peach, .seed = 124});
+    auto& f = game.combat();
+    followTrial(game, Source::Bell);
+    REQUIRE(f.world.shrineOpen());
+    enter(game, Source::Shrine);
+    REQUIRE(game.passEquipment());
+    CHECK_FALSE(game.passEquipment());
+    CHECK(f.record.finds.shrine);
+    CHECK(f.record.treasure >= 8);
+    REQUIRE(f.hiddenMark());
+    CHECK_FALSE(game.duel());
+    f.player.position = *f.hiddenMark();
+    nextStep(game);
+    CHECK_FALSE(f.secretFound);
+    nextStep(game, {.guard = true});
+    CHECK_FALSE(f.hiddenMark());
+    CHECK(game.notice() == Notice::FengGuards);
+    REQUIRE(game.duel());
+    CHECK(std::string_view(game.opponent(game.duel()).name) == "鳳府家丁");
+    CHECK(game.nextEncounter() == ChampionInterval);
+    auto& enemies = f.crowd.enemies;
+    REQUIRE(std::ranges::count(enemies, Kind::FengGuard, &Enemy::kind) == 4);
+    auto guards = enemies | std::views::filter([](const Enemy& e) { return e.kind == Kind::FengGuard; });
+    for (const auto& e : guards)
+    {
+        CHECK(e.strong());
+        CHECK(e.charges());
+        CHECK(e.unit->vitals.hp >= 26000);
+        CHECK(e.unit->headId == f.catalog.garrisons[id(FengUniform)].ranks[0].head);
+        CHECK_FALSE(f.world.wallAt(e.position, e.radius));
+    }
+    SECTION("A telegraphed charge can be caught and returned to patch the whole party")
+    {
+        f.player.cooldown.fill(ticks(10));
+        f.player.guard = f.player.guardDelay = 0;
+        auto& first = guards.front();
+        const int serial = first.serial;
+        first.position = f.player.position + Pointf{105,0};
+        first.cooldown = 1;
+        nextStep(game);
+        REQUIRE(first.winding > 0);
+        CHECK(std::ranges::count_if(guards, [](const Enemy& e) { return e.winding > 0; }) == 1);
+        advanceWhile([&] { return first.winding > 1; }, ticks(1), [&] { nextStep(game); });
+        nextStep(game, {.guard = true});
+        advanceWhile([&] { return f.player.held == Counter::Count; }, 15, [&] { nextStep(game); });
+        REQUIRE(f.player.held == Counter::Edge);
+        CHECK(f.player.borrowedPower == 150);
+        CHECK_FALSE(f.fengPatched);
+        nextStep(game, {.counter = true});
+        advanceWhile([&] { return !f.fengPatched; }, ticks(.5f), [&] { nextStep(game); });
+        CHECK(game.notice() == Notice::FengPatch);
+        const auto other = std::ranges::find_if(enemies, [serial](const Enemy& e) {
+            return e.kind == Kind::FengGuard && e.serial != serial;
+        });
+        REQUIRE(other != enemies.end());
+        other->position = f.player.position + Pointf{34,0};
+        other->aim = {-1,0};
+        other->winding = 0;
+        other->charging = 10;
+        f.player.held = Counter::Count;
+        nextStep(game, {.move = {1,0}, .dash = true});
+        CHECK(f.player.held == Counter::Edge);
+        CHECK(f.player.borrowedPower < 150);
+    }
+    SECTION("The fourth kill awards equipment once and the dream lord still decides victory")
+    {
+        for (auto& guard : guards) guard.unit->vitals.hp = 0;
+        nextStep(game);
+        CHECK(f.record.fengGuardsDefeated == 4);
+        CHECK(f.record.champions == 0);
+        CHECK_FALSE(f.record.recovered);
+        CHECK(game.outcome() == Outcome::Playing);
+        CHECK(game.notice() == Notice::FengDefeated);
+        f.frame += ticks(5);
+        nextStep(game);
+        REQUIRE(game.offer());
+        CHECK(game.offer()->cards[0].gift == Gift::Gear);
+        REQUIRE(game.passEquipment());
+        f.frame = ticks(float(game.bossTime()))-1;
+        nextStep(game);
+        REQUIRE(game.duel());
+        CHECK(game.duel()->kind == Kind::Boss);
+        Profile profile;
+        CHECK(profile.settle(f.expedition, Outcome::Retreat, f.record).achieved[id(Feat::SecretFoshan)]);
+        CHECK_FALSE(profile.settle(f.expedition, Outcome::Retreat, f.record).achieved[id(Feat::SecretFoshan)]);
+    }
+    SECTION("The dream lord takes priority even if every guard survives")
+    {
+        f.frame = ticks(float(game.bossTime())) - 1;
+        nextStep(game);
+        REQUIRE(game.duel());
+        CHECK(game.duel()->kind == Kind::Boss);
+        CHECK(std::ranges::count(enemies, Kind::FengGuard, &Enemy::kind) == 4);
+        CHECK(game.outcome() == Outcome::Playing);
+    }
+}
+
+namespace
+{
+constexpr std::array HiddenStages{
+    std::pair{Stage::Bamboo, Tier::Veteran}, std::pair{Stage::Summit, Tier::Veteran},
+    std::pair{Stage::Sanctum, Tier::Abyss}, std::pair{Stage::Pass, Tier::Abyss}
+};
+
+void performRitual(TestGame& game)
+{
+    auto& f = game.combat();
+    REQUIRE(f.hiddenMark());
+    const auto mark = *f.hiddenMark();
+    const auto walk = [&](Pointf offset) {
+        const auto target = mark + offset;
+        advanceWhile([&] { return lengthSquared(target-f.player.position) > 4*4; }, ticks(1),
+            [&] { nextStep(game, {.move = target-f.player.position}); });
+    };
+    f.player.position = mark;
+    switch (f.expedition.stage)
+    {
+    case Stage::Bamboo:
+        for (int i = 0; i < ticks(3); ++i) nextStep(game);
+        break;
+    case Stage::Summit:
+        walk({-35,0});
+        walk({35,0});
+        walk({-35,0});
+        break;
+    case Stage::Sanctum:
+        walk({0,-52});
+        walk({52,0});
+        walk({0,52});
+        walk({-52,0});
+        walk({0,-52});
+        break;
+    case Stage::Pass:
+        f.player.position = mark + Pointf{0,150};
+        nextStep(game, {.move = {0,-1}, .dash = true});
+        advanceWhile([&] { return f.player.dash > 0; }, ticks(1), [&] { nextStep(game); });
+        break;
+    default: FAIL("Stage has no solo ritual");
+    }
+}
+}
+
+TEST_CASE("Uncharted encounters need the whole ritual in a remote reachable spot", "[swarm][map][encounters]")
+{
+    for (auto [stage, tier] : HiddenStages)
+        for (auto seed : {31u, 124u})
+        {
+            CAPTURE(stage, seed);
+            TestGame game({.stage = stage, .tier = tier, .seed = seed});
+            auto& f = setup(game);
+            REQUIRE(f.hiddenMark());
+            const auto mark = *f.hiddenMark();
+            CHECK(f.world.contains(mark));
+            CHECK_FALSE(f.world.wallAt(mark, 92));
+            CHECK(lengthSquared(mark) > 2000*2000);
+            for (const auto& site : f.world.sites()) CHECK(lengthSquared(site.position-mark) > 400*400);
+            f.player.position = mark;
+            for (int i = 0; i < ticks(3)-1; ++i) nextStep(game);
+            CHECK_FALSE(f.secretFound);
+            f.player.position = mark + Pointf{30,0};
+            nextStep(game, {.move = {1,0}});
+            CHECK_FALSE(f.secretFound);
+            f.player.position = mark + Pointf{0,125};
+            nextStep(game);
+            performRitual(game);
+            REQUIRE(f.secretFound);
+            CHECK_FALSE(f.hiddenMark());
+            REQUIRE(game.duel());
+            CHECK(game.duel()->kind == Kind::HiddenBoss);
+            CHECK_FALSE(f.world.wallAt(game.duel()->position, game.duel()->radius-1));
+            CHECK(f.world.contains(game.duel()->position));
+            CHECK(game.duel()->unit->headId == f.catalog.hiddenBosses[id(stage)].head);
+            CHECK(std::string_view(game.opponent(game.duel()).name) == HiddenFights[id(stage)].foe.name);
+        }
+}
+
+TEST_CASE("Only eligible difficulties generate a secret site, even with pressure or a known map", "[swarm][map][encounters]")
+{
+    for (auto [stage, first] : HiddenStages)
+        for (auto tier : {Tier::Story, Tier::Normal, Tier::Veteran, Tier::Abyss})
+        {
+            CAPTURE(stage, tier);
+            Expedition run{.stage = stage, .tier = tier, .seed = 124};
+            run.pressure = PressureMax;
+            run.legacy.artifacts = 1 << id(Artifact::Map);
+            TestGame game(run);
+            const auto& f = game.fight();
+            CHECK(f.world.hiddenSite().has_value() == (tier >= first));
+            CHECK(f.hiddenMark().has_value() == (tier >= first));
+        }
+}
+
+TEST_CASE("Foshan is open at every difficulty but the upper tiers require the counter", "[swarm][encounters]")
+{
+    for (auto tier : {Tier::Story, Tier::Normal, Tier::Veteran, Tier::Abyss})
+    {
+        CAPTURE(tier);
+        TestGame game({.hero = Hero::Fox, .stage = Stage::Peach, .tier = tier, .seed = 124});
+        auto& f = game.combat();
+        f.world.openShrine();
+        enter(game, Source::Shrine);
+        REQUIRE(game.passEquipment());
+        REQUIRE(f.hiddenMark());
+        f.player.position = *f.hiddenMark();
+        f.player.cooldown.fill(ticks(10));
+        nextStep(game, {.guard = true});
+        auto guards = f.crowd.enemies | std::views::filter([](const Enemy& e) { return e.kind == Kind::FengGuard; });
+        REQUIRE(std::ranges::distance(guards) == 4);
+        for (auto& guard : guards)
+        {
+            f.explode(guard.position);
+            CHECK((guard.unit->vitals.hp == guard.unit->vitals.maxHp) == (tier >= Tier::Veteran));
+        }
+        f.player.held = Counter::Edge;
+        nextStep(game, {.counter = true});
+        advanceWhile([&] { return !f.fengPatched; }, ticks(1), [&] { nextStep(game); });
+        nextStep(game);
+        nextStep(game);
+        for (auto& guard : guards)
+        {
+            const int hp = guard.unit->vitals.hp;
+            f.explode(guard.position);
+            CHECK(guard.unit->vitals.hp < hp);
+        }
+    }
+}
+
+TEST_CASE("The last punch of the secret combo locks on late and leaves time to dodge", "[swarm][encounters]")
+{
+    TestGame game({.stage = Stage::Summit, .tier = Tier::Veteran, .seed = 124});
+    auto& f = setup(game);
+    f.player.cooldown.fill(ticks(12));
+    performRitual(game);
+    REQUIRE(game.duel());
+    const auto& enemy = *game.duel();
+    for (int combo = 1; combo <= 3; ++combo)
+    {
+        advanceWhile([&] { return enemy.winding == 0; }, ticks(3), [&] { nextStep(game); });
+        const auto start = f.player.position;
+        advanceWhile([&] { return enemy.winding > 0; }, ticks(1), [&] {
+            nextStep(game, {.move = {float(combo%2 ? -1 : 1),0}});
+        });
+        const auto shock = std::ranges::find(f.fields, enemy.power*(combo == 3 ? 3 : 2), &Field::damage);
+        REQUIRE(shock != f.fields.end());
+        CHECK(shock->hostile);
+        CHECK(shock->life >= ticks(.45f));
+        CHECK((shock->position-start).norm() > 50);
+        CHECK((shock->position-f.player.position).norm() < 1);
+        CHECK(shock->radius == (combo == 3 ? 196.f : 112.f));
+    }
+}
+
+TEST_CASE("The trigram needs a clockwise circuit before the dream lord arrives", "[swarm][encounters]")
+{
+    TestGame game({.stage = Stage::Sanctum, .tier = Tier::Abyss, .seed = 124});
+    auto& f = setup(game);
+    REQUIRE(f.hiddenMark());
+    const auto mark = *f.hiddenMark();
+    const auto step = [&](Pointf offset) {
+        f.player.position = mark+offset;
+        nextStep(game);
+        REQUIRE_FALSE(f.secretFound);
+    };
+    for (auto offset : {Pointf{0,-50}, {-50,0}, {0,50}, {50,0}, {0,-50}}) step(offset);
+    step({0,0});
+    for (auto offset : {Pointf{0,-50}, {50,0}, {0,50}, {-50,0}}) step(offset);
+    f.frame = ticks(float(game.bossTime()))-1;
+    step({0,-50});
+    CHECK_FALSE(f.hiddenMark());
+    REQUIRE(game.duel());
+    CHECK(game.duel()->kind == Kind::Boss);
+}
+
+TEST_CASE("Hidden fights punish standing still at their first available tier and leave the lord's clock running", "[swarm][encounters]")
+{
+    for (auto [stage, tier] : HiddenStages)
+    DYNAMIC_SECTION("Stage " << id(stage))
+    {
+        CAPTURE(stage);
+        TestGame game({.stage = stage, .tier = tier, .seed = 124});
+        auto& f = setup(game);
+        performRitual(game);
+        REQUIRE(game.duel());
+        const auto* enemy = game.duel();
+        REQUIRE(enemy->kind == Kind::HiddenBoss);
+        CHECK(enemy->power >= 80);
+        CHECK(enemy->unit->vitals.maxHp >= 120000);
+        advanceWhile([&] { return !enemy->pattern; }, ticks(2), [&] { nextStep(game); });
+        CHECK(std::ranges::any_of(f.fields, [](const Field& field) { return field.hostile && field.life > 0; }));
+        if (stage == Stage::Bamboo)
+            CHECK(std::ranges::count(f.crowd.enemies, Kind::Star, &Enemy::kind) == 36);
+        if (stage == Stage::Pass || stage == Stage::Summit) CHECK(enemy->winding > 0);
+        if (stage == Stage::Sanctum) CHECK(f.missiles.size() >= 10);
+        SECTION("No passive early clear")
+        {
+            f.player.unit->invincible = 0;
+            advanceWhile([&] { return game.outcome() == Outcome::Playing; }, ticks(12), [&] { nextStep(game); });
+            CHECK(game.outcome() == Outcome::Defeat);
+            CHECK(f.record.hiddenVictory == Feat::Count);
+        }
+        SECTION("The lord takes the bar")
+        {
+            f.frame = ticks(float(game.bossTime()))-1;
+            nextStep(game);
+            REQUIRE(game.duel());
+            CHECK(game.duel()->kind == Kind::Boss);
+            CHECK(std::ranges::count(f.crowd.enemies, Kind::HiddenBoss, &Enemy::kind) == 1);
+        }
+    }
+}
+
+TEST_CASE("A packed field delays star arrivals without skipping any of them", "[swarm][encounters][stress]")
+{
+    TestGame game({.stage = Stage::Bamboo, .tier = Tier::Veteran, .seed = 124});
+    auto& f = setup(game);
+    f.player.cooldown.fill(ticks(60));
+    f.player.position = *f.hiddenMark();
+    for (int i = 1; i < ticks(3); ++i) nextStep(game);
+    for (int i = int(f.crowd.enemies.size()); i < Crowd::Capacity-2; ++i)
+        f.spawn({.position = f.player.position + Pointf{float(35*(i%40-20)), float(35*(i/40-20))},
+            .serial = 10000+i, .radius = 11, .pursuer = true}, 100);
+    nextStep(game);
+    REQUIRE(game.duel());
+    CHECK(game.duel()->unit->invincible > 0);
+    CHECK_FALSE(std::ranges::contains(f.crowd.enemies, Kind::Star, &Enemy::kind));
+    for (auto& enemy : f.crowd.enemies)
+        if (enemy.serial >= 10000) enemy.unit->vitals.hp = 0;
+    nextStep(game);
+    nextStep(game);
+    CHECK(std::ranges::count(f.crowd.enemies, Kind::Star, &Enemy::kind) == 36);
+    CHECK(f.starsDefeated == 0);
+}
+
+TEST_CASE("Tower keys stay distinct and reachable inside halls and at the edge of the map", "[swarm][encounters][map]")
+{
+    World world({.stage = Stage::Sanctum, .tier = Tier::Abyss, .seed = 124});
+    const auto check = [&](Pointf from) {
+        world.resolve(from, Player::Radius, {});
+        world.routeTo(from);
+        for (auto seal : TowerSeals)
+        {
+            TowerGate gate{seal};
+            gate.place(world, from);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto p = gate.keys[i];
+                CAPTURE(from.x, from.y, seal.floor, i, p.x, p.y);
+                CHECK(world.contains(p));
+                CHECK_FALSE(world.wallAt(p, Player::Radius-1));
+                CHECK((world.arrival(from,p)-p).norm() < 1);
+                CHECK((p-gate.door).norm() > 2*TowerGate::Touch);
+                CHECK((p-gate.keys[(i+1)%3]).norm() > 2*TowerGate::Touch);
+            }
+        }
+    };
+    check(*world.hiddenSite());
+    check(*world.hiddenSite()+Pointf{0,-48});
+    for (const auto& room : world.rooms())
+    {
+        check(room.center);
+        check(room.door(1));
+    }
+}
+
+TEST_CASE("The tower asks for a matching key and a return trip before the seal breaks", "[swarm][encounters]")
+{
+    TestGame game({.stage = Stage::Sanctum, .tier = Tier::Abyss, .seed = 124});
+    auto& f = setup(game);
+    f.player.cooldown.fill(ticks(60));
+    performRitual(game);
+    REQUIRE(game.duel());
+    auto& target = *game.duel()->unit;
+    const int limit = target.damage.minimumHp;
+    target.vitals.hp = limit+1;
+    f.explode(game.duel()->position);
+    REQUIRE(f.tower);
+    const auto gate = *f.tower;
+    REQUIRE(gate.seal.floor == 2);
+    for (int i = 0; i < 3; ++i)
+    {
+        CHECK(f.world.contains(gate.keys[i]));
+        CHECK_FALSE(f.world.wallAt(gate.keys[i], Player::Radius-1));
+        CHECK_FALSE(f.world.wallAt(gate.keys[i]+Pointf{0,106}, TowerGate::Touch));
+        CHECK((gate.keys[i]-gate.keys[(i+1)%3]).norm() > 2*TowerGate::Touch);
+    }
+    const auto wrong = (gate.seal.color+1)%3;
+    f.player.position = gate.keys[wrong];
+    nextStep(game);
+    REQUIRE(f.tower);
+    CHECK(f.tower->taken[wrong]);
+    CHECK_FALSE(f.tower->hasKey());
+    CHECK(std::ranges::any_of(f.fields, [&](const Field& field) {
+        return field.hostile && lengthSquared(field.position-gate.keys[wrong]) < 1;
+    }));
+    f.player.position = gate.door;
+    for (int i = 0; i < ticks(1); ++i) nextStep(game);
+    f.explode(game.duel()->position);
+    CHECK(target.vitals.hp == limit);
+    const auto walk = [&](Pointf to) {
+        advanceWhile([&] { return (to-f.player.position).norm() > 5; }, ticks(2),
+            [&] { nextStep(game, {.move = to-f.player.position}); });
+    };
+    walk(gate.keys[gate.seal.color]);
+    REQUIRE(f.tower);
+    CHECK(f.tower->hasKey());
+    walk(gate.door);
+    REQUIRE_FALSE(f.tower);
+    CHECK(target.invincible == 0);
+    f.explode(game.duel()->position);
+    CHECK(target.vitals.hp < limit);
+}
+
+TEST_CASE("Secret phase floors, equipment and achievements require the last capture", "[swarm][encounters][journey]")
+{
+    Profile profile;
+    for (auto [stage, tier] : HiddenStages)
+    {
+        CAPTURE(stage);
+        TestGame game({.stage = stage, .tier = tier, .seed = 124});
+        auto& f = setup(game);
+        f.player.cooldown.fill(ticks(60));
+        performRitual(game);
+        const auto& secret = HiddenFights[id(stage)];
+        REQUIRE(game.duel());
+        const auto& enemy = *game.duel();
+        REQUIRE(enemy.kind == Kind::HiddenBoss);
+        REQUIRE(enemy.phases == secret.phases);
+        if (stage == Stage::Pass) CHECK(enemy.phases == 7);
+        if (stage == Stage::Sanctum) CHECK(enemy.phases == 15);
+        if (stage == Stage::Summit) CHECK(std::string_view(game.opponent(&enemy).name) == "小蝦米");
+        auto& target = *enemy.unit;
+        std::vector<int> sealedFloors;
+        std::set<int> fighters{target.fighterId};
+        for (int phase = 0; phase < enemy.phases; ++phase)
+        {
+            CAPTURE(phase);
+            REQUIRE(enemy.phase == phase);
+            CHECK(f.record.hiddenVictory == Feat::Count);
+            if (stage == Stage::Bamboo)
+            {
+                const int count = phase == 2 ? 35 : 36;
+                REQUIRE(std::ranges::count(f.crowd.enemies, Kind::Star, &Enemy::kind) == count);
+                const int hp = target.vitals.hp;
+                f.explode(enemy.position);
+                CHECK(target.vitals.hp == hp);
+                for (auto& e : f.crowd.enemies)
+                    if (e.kind == Kind::Star)
+                    {
+                        CHECK(fighters.insert(e.unit->fighterId).second);
+                        e.unit->vitals.hp = 0;
+                    }
+                nextStep(game);
+                CHECK(f.starsDefeated == starTarget(phase));
+            }
+            if (f.tower)
+            {
+                const auto gate = *f.tower;
+                sealedFloors.push_back(gate.seal.floor);
+                f.player.position = gate.keys[gate.seal.color];
+                nextStep(game);
+                REQUIRE(f.tower);
+                REQUIRE(f.tower->hasKey());
+                f.player.position = gate.door;
+                nextStep(game);
+                REQUIRE_FALSE(f.tower);
+            }
+            target.invincible = 0;
+            const int floor = target.damage.minimumHp;
+            target.vitals.hp = floor + 1;
+            f.explode(enemy.position);
+            REQUIRE(target.vitals.hp == floor);
+            if (floor)
+            {
+                REQUIRE(target.invincible > 0);
+                f.explode(enemy.position);
+                CHECK(target.vitals.hp == floor);
+                CHECK(target.damage.minimumHp < floor);
+                nextStep(game);
+                CHECK(enemy.pattern > 0);
+            }
+        }
+        nextStep(game);
+        if (stage == Stage::Bamboo) CHECK(f.starsDefeated+1 == 108);
+        if (stage == Stage::Sanctum) CHECK(sealedFloors == std::vector<int>{2,10,11,12,13});
+        CHECK(f.record.hiddenVictory == secret.feat);
+        CHECK(game.outcome() == Outcome::Playing);
+        CHECK(f.record.champions == 0);
+        CHECK_FALSE(f.hiddenMark());
+        REQUIRE(game.offer());
+        REQUIRE(game.offer()->cards.front().gift == Gift::Gear);
+        REQUIRE(game.passEquipment());
+        CHECK_FALSE(game.offer());
+        CHECK(profile.settle(f.expedition, Outcome::Retreat, f.record).achieved[id(secret.feat)]);
+        CHECK_FALSE(profile.settle(f.expedition, Outcome::Retreat, f.record).achieved[id(secret.feat)]);
+    }
+}
+
+TEST_CASE("The prequel companions brew medicine at the next pool after tempering", "[swarm][journey]")
+{
+    TestGame game({.seed = 124});
+    auto& f = game.combat();
+    enter(game, Source::Spring);
+    choosePending(game);
+    f.build.take({Gift::Gear, id(Gear::Silk), 1});
+    enter(game, Source::Forge);
+    REQUIRE(game.offer()->cards[0].gift == Gift::Temper);
+    game.choose(0);
+    f.player.unit->vitals.hp = 1;
+    const auto pool = std::ranges::find_if(f.world.sites(), [](const Landmark& site) {
+        return site.source == Source::Spring && !site.visited;
+    });
+    REQUIRE(pool != f.world.sites().end());
+    f.player.position = pool->position;
+    nextStep(game);
+    CHECK(f.record.brewedMedicine);
+    CHECK(game.notice() == Notice::Medicine);
+    CHECK(f.player.unit->vitals.hp == f.build.stats().life);
+    Profile profile;
+    CHECK(profile.settle(f.expedition, Outcome::Retreat, f.record).achieved[id(Feat::SecretPrequel)]);
+}
+
+TEST_CASE("Iron Heart secrets distinguish a single expedition from four signed manuscripts", "[swarm][journey]")
+{
+    Profile profile;
+    for (const auto stage : {Stage::Peach, Stage::Snow, Stage::Sanctum, Stage::Peach, Stage::Temple})
+        CHECK_FALSE(profile.settle({.stage = stage}, Outcome::Defeat, {.recovered = true}).achieved[id(Feat::SecretDream)]);
+    CHECK(profile.feats[id(Feat::SecretDream)] == 3);
+    CHECK(profile.settle({.stage = Stage::Pass}, Outcome::Defeat, {.recovered = true}).achieved[id(Feat::SecretDream)]);
+    const Record partial{.fengGuardsDefeated = 3};
+    for (int i = 0; i < 2; ++i)
+        CHECK_FALSE(profile.settle({}, Outcome::Defeat, partial).achieved[id(Feat::SecretFoshan)]);
+    Record escort;
+    escort.finds.wonBell = true;
+    escort.finds.shipped[id(Gear::Silk)] = 2;
+    Expedition run{.stage = Stage::Summit, .tier = Tier::Veteran};
+    CHECK_FALSE(profile.settle(run, Outcome::Retreat, escort).achieved[id(Feat::SecretEscort)]);
+    escort.finds.shipped[id(Gear::Rainbow)] = 2;
+    run.tier = Tier::Normal;
+    CHECK_FALSE(profile.settle(run, Outcome::Retreat, escort).achieved[id(Feat::SecretEscort)]);
+    run.tier = Tier::Veteran;
+    CHECK(profile.settle(run, Outcome::Retreat, escort).achieved[id(Feat::SecretEscort)]);
+}
+
+TEST_CASE("Swarm imports exactly 100 v4 or 104 v5 feats without shifting unlocks", "[swarm][journey]")
+{
+    for (const auto [version, count] : {std::pair{4, 100}, std::pair{5, 104}})
+    {
+        CAPTURE(version, count);
+        Profile old{.insight = 317, .pressureLimit = 3, .pressure = 2};
+        old.feats[id(Feat::First)] = 47;
+        old.feats[id(Feat::SecretBloodCity)] = 1;
+        if (version == 5) old.feats[id(Feat::SecretPrequel)] = 1;
+        old.stages[id(Stage::Peach)].page = true;
+        const auto current = serializeProfile(old);
+        REQUIRE(current);
+        auto data = *current;
+        const auto end = data.find(']', data.find("\"feats\""));
+        auto last = end;
+        for (int i = count; i < id(Feat::Count); ++i) last = data.rfind(',', last-1);
+        data.erase(last, end-last);
+        CHECK_FALSE(parseProfile(data));
+        data[data.find_first_of("0123456789", data.find("\"version\""))] = char('0'+version);
+        const auto migrated = parseProfile(data);
+        REQUIRE(migrated);
+        CHECK(serializeProfile(*migrated) == current);
+        CHECK(migrated->unlocked(Hero::Outcast));
+        const auto previous = data.rfind(',', last-1);
+        data.erase(previous, last-previous);
+        CHECK_FALSE(parseProfile(data));
+    }
+}
+
+TEST_CASE("Swarm achievements unlock all 8 hidden heroes, Easter eggs and global XP bonus", "[swarm][journey]")
+{
+    REQUIRE(id(Feat::Count) == 108);
+    Profile complete;
+    for (int i = 0; i < id(Feat::Count); ++i) complete.feats[i] = Feats[i].goal;
+    CHECK(complete.achievedCount(FeatGroup::Secrets) == 26);
+    CHECK(std::abs(complete.masteryXpBonus() - .54f) < .001f);
     std::set<Feat> heroUnlocks;
     for (int i = 0; i < id(Hero::Count); ++i)
     {

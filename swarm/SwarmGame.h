@@ -89,7 +89,8 @@ enum class Notice
 {
     None, TrialWon, TrialLost, Boss, Revived, Mastery, Treasure, Rest, Bank, Power, Clue, Keeper,
     Page, Intercept, ChampionDown, Seal, Map, Courier, Stamp, Compass, ShrineOpen, ShrineFound,
-    Equipped, Tempered, Sent, Path, Trait, Crossover, ArtifactClue, Ambush, Elite, Champion
+    Equipped, Tempered, Sent, Path, Trait, Crossover, ArtifactClue, FengGuards, FengPatch, FengDefeated,
+    Medicine, HiddenFight, HiddenVictory, Ambush, Elite, Champion
 };
 
 struct Opponent
@@ -167,6 +168,8 @@ private:
     int nextBand_ = ticks(7);
     int ambushUntil_{};
     int bossPattern_{};
+    int ritualStep_{};
+    int starsCalled_{};
     std::vector<Pointf> explosions_;
     std::vector<Pointf> venomBursts_;
 
@@ -183,7 +186,7 @@ private:
     void collect();
     void battleEvents();
     void intercept();
-    void spawn(Kind kind, Pointf position, Sect sect, Posting post = {}, bool pursuer = false);
+    bool spawn(Kind kind, Pointf position, Sect sect, Posting post = {}, bool pursuer = false);
     struct Squad
     {
         Kind leader;
@@ -196,12 +199,16 @@ private:
     Pointf spawnPoint(float angle, float distance) const;
     void advanceCrowd();
     void bossAttack(Enemy& boss, Pointf aim);
+    void hiddenAttack(Enemy& enemy, Pointf aim);
+    void starFormation(Enemy& leader);
+    void towerGate(Enemy& keeper);
     void eliteAttack(Enemy& enemy, Pointf aim);
-    void championAttack(Enemy& enemy, Pointf aim);
+    void championAttack(Enemy& enemy, Pointf aim, ChampionStyle style);
     void signature(const Enemy& boss, Pointf aim);
     void fatalities();
     void absorb();
     void updateTrial();
     void startTrial(Source source);
+    void seekHiddenFight();
 };
 } // namespace KysChess::Swarm

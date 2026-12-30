@@ -77,6 +77,8 @@ struct Enemy
     int flash{};
     BattleStatusVfx::Pulses cues;
     int phase{};
+    int phases = 1;
+    int phaseFloor(int maxHp) const { return maxHp * (phases - phase - 1) / phases; }
     int finalDamage{};
     Pointf impact;
     Sect sect = Sect::Count;
@@ -109,10 +111,10 @@ struct Enemy
         if (kind == Kind::Elite)
             return faction().formation == Formation::Wedge ||
                 (faction().formation == Formation::Cross && pattern % 2 == 0);
-        return kind == Kind::Boss || kind == Kind::Rider || kind == Kind::Duelist ||
+        return kind == Kind::Boss || kind == Kind::Rider || kind == Kind::Duelist || hiddenOpponent(kind) ||
             (kind == Kind::Champion && faction().style == ChampionStyle::Sword);
     }
-    int chargeLength() const { return kind == Kind::Boss || kind == Kind::Champion ? 42 : 31; }
+    int chargeLength() const { return kind == Kind::Boss || kind == Kind::Champion || hiddenOpponent(kind) ? 42 : 31; }
     static constexpr float ChargeStep = 10.2f;
     int volleySpread() const { return kind == Kind::Keeper ? 3 : kind == Kind::Elite && !charges() ? 2 : 0; }
     Pointf shotDirection(int i) const
@@ -326,6 +328,29 @@ private:
     int row(float y) const { return std::clamp(int((y - origin_.y) / Cell), 0, Side - 1); }
 };
 
+// The five mountain seals appear on their original floors in the Yuan-Ming tower.
+struct TowerSeal
+{
+    int floor;
+    const char* name;
+    int color;
+};
+inline constexpr std::array TowerSeals{
+    TowerSeal{2,"華山印",0}, TowerSeal{10,"泰山印",1}, TowerSeal{11,"恆山印",2},
+    TowerSeal{12,"衡山印",0}, TowerSeal{13,"嵩山印",2}
+};
+
+struct TowerGate
+{
+    static constexpr int Touch = 36;
+    TowerSeal seal;
+    Pointf door;
+    std::array<Pointf,3> keys;
+    std::array<bool,3> taken{};
+    bool hasKey() const { return taken[seal.color]; }
+    void place(const World& world, Pointf center);
+};
+
 class Combat
 {
 public:
@@ -342,6 +367,18 @@ public:
     Record record;
     int frame{};
     int returns{};
+    bool fengPatched{};
+    bool fengInvited{};
+    bool fengShielded() const { return fengInvited && !fengPatched && expedition.tier >= Tier::Veteran; }
+    bool secretFound{};
+    int starsDefeated{};
+    std::optional<TowerGate> tower;
+    std::optional<Pointf> hiddenMark() const
+    {
+        if (secretFound || record.seconds >= Stages[id(expedition.stage)].seconds) return {};
+        if (expedition.stage == Stage::Peach && !fengInvited) return {};
+        return world.hiddenSite();
+    }
     struct Feedback
     {
         float shake{};

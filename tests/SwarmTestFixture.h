@@ -13,7 +13,8 @@ namespace KysChess::Swarm
 // including visited sites, alerts, navigation and shrine state.
 inline World testWorld(const Expedition& run)
 {
-    if (run.stage == Stage::Bamboo && !run.legacy.owns(Artifact::Map))
+    if (run.stage == Stage::Bamboo && !run.legacy.owns(Artifact::Map) &&
+        !HiddenFights[id(run.stage)].available(run))
     {
         if (run.seed == 0)
         {

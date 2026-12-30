@@ -510,23 +510,38 @@ private:
         {
             const bool keeper = enemy->kind == Kind::Keeper;
             const bool champion = enemy->kind == Kind::Champion;
+            const bool foshan = enemy->kind == Kind::FengGuard;
+            const bool secret = enemy->kind == Kind::HiddenBoss;
             const auto name = game_.opponent(enemy).name;
-            const auto accent = keeper ? context : enemy->unit->invincible ? gold : negative;
+            const auto accent = keeper || (foshan && f.fengPatched) ? context : enemy->unit->invincible ? gold : negative;
             if (keeper) symbol(Icon::Book, {box.x + 103, box.y + 15, 30, 30}, context);
             else drawImage("head", enemy->unit->headId, {box.x + 94, box.y + 6, 48, 48});
             const int x = box.x + 150, y = box.y + 11;
-            const auto phase = keeper ? "奪卷" : enemy->kind == Kind::Elite ? "精銳" :
+            const auto phase = foshan && f.fengShielded() ? "回鋒破陣" :
+                foshan ? std::format("{} ×{}", f.fengPatched ? "削弱" : "凶險", FengGuardCount - f.record.fengGuardsDefeated) :
+                keeper ? "奪卷" : enemy->kind == Kind::Elite ? "精銳" :
                 champion ? enemy->unit->vitals.hp*2 < enemy->unit->vitals.maxHp ? "狂怒" : "強敵" :
+                secret && f.expedition.stage == Stage::Pass ? std::format("已擒 {} 次", enemy->phase) :
+                secret && f.expedition.stage == Stage::Sanctum ? std::format("{}/15 層", enemy->phase+1) :
+                secret && f.expedition.stage == Stage::Bamboo ? std::format("餘 {} 星", StarCount-f.starsDefeated) :
                 enemy->unit->invincible ? "護體" : std::format("第 {} 式", enemy->phase+1);
             label(name, 18, x, y, ink);
             label(phase, 15, x + 90, y + 2, accent);
-            const auto hp = std::format("{:.0f}%", 100.f*enemy->unit->vitals.hp/enemy->unit->vitals.maxHp);
+            float health = float(enemy->unit->vitals.hp) / enemy->unit->vitals.maxHp;
+            if (foshan)
+            {
+                int total{};
+                for (const auto& guard : f.crowd.enemies)
+                    if (guard.kind == Kind::FengGuard) total += guard.unit->vitals.hp;
+                health = float(total) / (FengGuardCount * enemy->unit->vitals.maxHp);
+            }
+            const auto hp = std::format("{:.0f}%", 100.f*health);
             const UiRect bar{x, y + 27, box.w - 164, 7};
             label(hp, 16, x + bar.w - displayTextAdvance(hp, 16), y + 2, ink);
-            meter(bar, float(enemy->unit->vitals.hp)/enemy->unit->vitals.maxHp, keeper ? context : enemy->unit->invincible ? gold : enemyHealth);
+            meter(bar, health, keeper ? context : enemy->unit->invincible ? gold : enemyHealth);
             badges(enemyBadges_, box, true);
-            if (enemy->kind == Kind::Boss)
-                for (int i : {1, 2}) ui->fillColor(darkLabel, bar.x + i*bar.w/3, bar.y, 2, bar.h);
+            for (int i = 1; i < enemy->phases; ++i)
+                ui->fillColor(darkLabel, bar.x + i*bar.w/enemy->phases, bar.y, 2, bar.h);
         }
         else
         {
@@ -793,7 +808,14 @@ private:
         kit(f);
         navigation(f);
         std::string message;
-        if (game_.hasCustomNotice())
+        if (f.tower && game_.notice() != Notice::Boss)
+        {
+            constexpr std::array keys{"黃鑰匙（一點）","藍鑰匙（二點）","紅鑰匙（三點）"};
+            const auto& gate = *f.tower;
+            message = std::format("魔塔第 {} 層   ·   {}   ·   {}", gate.seal.floor, gate.seal.name,
+                gate.hasKey() ? "回到門前開鎖" : std::format("取{}", keys[gate.seal.color]));
+        }
+        else if (game_.hasCustomNotice())
             message = game_.customNotice();
         else if (const auto notice = game_.notice(); notice != Notice::None)
         {
@@ -805,7 +827,11 @@ private:
                 "拾得山河圖   ·   小地圖已開啟", "取得歸雁令   ·   可在行裝寄回一件裝備", "驛使相助   ·   本局多寄一件",
                 "取得尋龍羅盤   ·   探明近處的藏兵閣與歸雁驛", "無名祠已現   ·   循粉色標記入祠", "悟得兩式祕傳，結算後永久保留",
                 "裝備已穿戴   ·   可在行裝查看", "淬鍊完成，裝備品級提升", "已交付驛使，結算後入庫", "招式分支已選定", "領悟新特質",
-                "天書破裂   ·   各路群俠湧入秘境", ""};
+                "天書破裂   ·   各路群俠湧入秘境", "",
+                "佛山第一戰   ·   鳳府家丁衝鋒致命，用回鋒還招！",
+                "削弱補丁生效   ·   四名家丁的衝鋒威力恢復正常",
+                "佛山封神   ·   鳳府家丁盡退，獲得裝備",
+                "孔八拉淬兵，林廚子製藥   ·   回滿生命，吸取全場玉露", "", ""};
             static_assert(notices.size() == id(Notice::Ambush));
             if (notice >= Notice::Ambush)
             {
@@ -814,6 +840,16 @@ private:
                 else if (notice == Notice::Champion) message = std::format("{}   ·   {}現身", sect.name, sect.champion.name);
                 else message = std::format("{}合圍   ·   {}", sect.name, sect.drill().tactic);
             }
+            else if (notice == Notice::FengGuards && f.fengShielded())
+                message = "佛山第一戰   ·   護體接招，再用回鋒擊中家丁，破除四人護體！";
+            else if (notice == Notice::HiddenFight || notice == Notice::HiddenVictory)
+            {
+                const auto& secret = HiddenFights[id(f.expedition.stage)];
+                message = notice == Notice::HiddenFight ? std::format("{}   ·   {}", secret.foe.name, secret.hint) :
+                    std::format("{}   ·   擊破{}，獲得裝備", Feats[id(secret.feat)].name, secret.foe.name);
+            }
+            else if (notice == Notice::Page && *Pages[id(f.expedition.stage)].signature)
+                message = std::format("尋回天書殘卷   ·   卷末署名「{}」", Pages[id(f.expedition.stage)].signature);
             else message = notice == Notice::ArtifactClue ? artifactHint(game_) : notices[id(notice)];
         }
         else if (!game_.canVisitPost() && lengthSquared(f.player.position-f.world.post().position) < 120*120)

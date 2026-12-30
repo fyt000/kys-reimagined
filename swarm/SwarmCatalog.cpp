@@ -48,7 +48,11 @@ Catalog::Catalog(const ChessGameContent& source) : chess(source)
         return Appearance{match->ID, match->HeadID, match->FighterID};
     };
     for (int i = 0; i < id(Hero::Count); ++i) heroes[i] = appearance(Heroes[i].name);
-    for (int i = 0; i < id(Stage::Count); ++i) bosses[i] = appearance(Stages[i].bossRole);
+    for (int i = 0; i < id(Stage::Count); ++i)
+    {
+        bosses[i] = appearance(Stages[i].bossRole);
+        if (HiddenFights[i].feat != Feat::Count) hiddenBosses[i] = appearance(HiddenFights[i].foe.role);
+    }
     for (int i = 0; i < id(Sect::Count); ++i)
     {
         auto& units = garrisons[i];
@@ -58,6 +62,25 @@ Catalog::Catalog(const ChessGameContent& source) : chess(source)
         units.elite = appearance(sect.elite.role);
         units.champion = appearance(sect.champion.role);
     }
+
+    // Fill from the last wave back. Each of the 108 stars gets a different
+    // fighter, and pets from the normal crossover deck stay out of the ranks.
+    std::set<int> starFighters{hiddenBosses[id(Stage::Bamboo)].fighter};
+    auto slot = stars.rbegin();
+    const auto enlist = [&](Appearance look) {
+        if (slot != stars.rend() && starFighters.insert(look.fighter).second) *slot++ = look;
+    };
+    for (auto hero : heroes) enlist(hero);
+    for (auto lord : bosses) enlist(lord);
+    for (const auto& group : garrisons) enlist(group.champion);
+    for (const auto& group : garrisons) enlist(group.elite);
+    for (int rank : {2,0,1})
+        for (int sect = 0; sect < id(Sect::Count); ++sect)
+        {
+            if (rank == 1 && (Sect(sect) == Sect::Venoms || Sect(sect) == Sect::Snow)) continue;
+            enlist(garrisons[sect].ranks[rank]);
+        }
+    if (slot != stars.rend()) throw std::invalid_argument("星陣不足一百單八人");
 
     // Skills come from chess_magics directly. If two moves share a name
     // (胡家刀法), the starting hero's chess loadout identifies the variant.

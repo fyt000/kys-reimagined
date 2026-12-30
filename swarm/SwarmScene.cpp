@@ -533,8 +533,13 @@ private:
             label(page.technique, 16, box.x + 17, box.y + 65, found ? ink : muted, box.w - 34, 2, 5);
             label(found ? page.passage : "此頁散落於秘境中，尚待尋回。", 16, box.x + 17, box.y + 119,
                 found ? context : muted, box.w - 34, 2, 5);
-            centered(!found ? "未尋回" : state.selected ? "已攜帶" : "攜帶此卷", 17,
-                {box.x, box.y + 169, box.w, 33}, found ? gold : muted);
+            const auto action = !found ? "未尋回" : state.selected ? "已攜帶" : "攜帶此卷";
+            if (found && *page.signature)
+            {
+                label(page.signature, 15, box.x + 17, box.y + 178, exclusive);
+                alignRight(action, 17, box.x + box.w - 17, box.y + 177, gold);
+            }
+            else centered(action, 17, {box.x, box.y + 169, box.w, 33}, found ? gold : muted);
             controlSurface(box, state);
             outline(box, state.selected ? gold : line);
         }
@@ -757,6 +762,13 @@ private:
                     body = "以喬峰或隱藏俠客在地火幽窟破卷";
                 label(body, 15, box.x + 74, box.y + 36, secret && earned ? ink : muted, 328);
             }
+            if (secret)
+            {
+                const auto fight = std::ranges::find(HiddenFights, featId, &HiddenFight::feat);
+                if (fight != HiddenFights.end() && fight->minimumTier != Tier::Story)
+                    label(std::format("{}{}", Tiers[id(fight->minimumTier)].name,
+                        fight->minimumTier == Tier::Abyss ? "限定" : "以上"), 15, box.x + 190, box.y + 11, context);
+            }
             const auto count = profile_.feats[i];
             const bool hiddenCard = (secret && !earned) || (maskPortrait && feat.group == FeatGroup::Heroes);
             centered(earned ? "已達成" : hiddenCard ? "未揭曉" : std::format("{} / {}", count, feat.goal), 16,
@@ -766,7 +778,7 @@ private:
         }
         if (totalPages > 1)
             centered(std::format("{} / {}", page_ + 1, totalPages), 18, {752, 610, 90, 48}, ink);
-        label("每項成就永久提升 0.5% 閱歷；常規獎勵 25 悟性，秘錄獎勵 35 悟性並可解鎖隱藏俠客。",
+        label("每項成就永久加成 0.5% 閱歷。常規得 25 悟性，秘錄得 35 悟性。",
             16, 100, 624, muted, 590);
     }
 

@@ -76,6 +76,9 @@ struct Record
     bool hasFullGradeSuit{};
     bool hasBloodArt{};
     bool hasNineYang{};
+    int fengGuardsDefeated{};
+    bool brewedMedicine{};
+    Feat hiddenVictory = Feat::Count;
 };
 
 struct Reward
@@ -101,7 +104,8 @@ struct StageRecord
 
 struct Profile
 {
-    int version = 4;
+    static constexpr int Version = 6;
+    int version = Version;
     int insight{};
     int runs{};
     int victories{};

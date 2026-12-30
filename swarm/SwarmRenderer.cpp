@@ -21,7 +21,7 @@ constexpr float Tau = 2 * std::numbers::pi_v<float>;
 constexpr float FighterScale = .56f;
 constexpr float enemyScale(Kind kind)
 {
-    return kind == Kind::Boss ? .88f : isStrong(kind) ? .67f : FighterScale;
+    return kind == Kind::Boss || kind == Kind::HiddenBoss ? .88f : isStrong(kind) ? .67f : FighterScale;
 }
 
 constexpr double WeatherStart = 24.0;
@@ -1086,9 +1086,56 @@ void Renderer::drawFog()
     SDL_RenderTexture(Engine::getInstance()->getRenderer(), fogTexture_.get(), nullptr, &dest);
 }
 
+void Renderer::hiddenMark(const Combat& f)
+{
+    const auto mark = f.hiddenMark();
+    if (!mark) return;
+    const auto distance = (*mark-f.player.position).norm();
+    if (distance >= 220 || !sight_.visible(*mark)) return;
+    // Small, weathered marks on the ground. No beacon, pulse or map icon.
+    const auto p = project(*mark, camera_);
+    const float fadeIn = std::min(1.f, (220-distance)/70);
+    const auto sand = fade({224, 191, 131, 155}, fadeIn);
+    const auto ink = fade({40, 29, 21, 173}, fadeIn);
+    const auto stud = [&](Pointf at) {
+        ellipse(at, 3.6f, 2.8f, ink, sand, 8);
+        ellipse(at-Pointf{0,1}, 2, 1.5f, sand, sand, 6);
+    };
+    switch (f.expedition.stage)
+    {
+    case Stage::Bamboo:
+        for (int i = 0; i < 4; ++i)
+            taper(p, onEllipse(p, 10, 8, i*Tau/4), 3, 0, sand, ink);
+        stud(p);
+        break;
+    case Stage::Peach:
+        for (int i = 0; i < 4; ++i) stud(onEllipse(p, 10, 7, i*Tau/4));
+        break;
+    case Stage::Summit:
+        ellipse(p, 26, 12, ink, fade({125,113,91,185}, fadeIn), 4);
+        for (int i : {-1,0,1})
+            line(p+Pointf{i*8.f-3,3}, p+Pointf{i*8.f+3,-3}, 1.5f, sand);
+        break;
+    case Stage::Sanctum:
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto angle = i*Tau/8;
+            line(onEllipse(p, 17, 13, angle-.23f), onEllipse(p, 17, 13, angle+.23f), 2, sand);
+        }
+        stud(p-Pointf{0,20});
+        break;
+    case Stage::Pass:
+        for (const auto offset : {Pointf{-20,-6}, {-11,-3}, {-5,3}, {4,4}, {10,-4}, {20,-2}, {17,7}})
+            stud(p+offset);
+        break;
+    default: std::unreachable();
+    }
+}
+
 void Renderer::cues(const Game& game)
 {
     const auto& f = game.fight();
+    hiddenMark(f);
     for (const auto& body : f.bodies)
     {
         const auto position = sample_.position(body);
@@ -1266,6 +1313,12 @@ void Renderer::cues(const Game& game)
     }
     for (const auto& enemy : f.crowd.enemies)
     {
+        if (enemy.kind == Kind::Star)
+        {
+            const auto pos = sample_.position(enemy);
+            if (sight_.visible(pos)) ring(project(pos,camera_), 19, 2, Gold);
+            continue;
+        }
         if (!enemy.strong()) continue;
         const auto position = sample_.position(enemy);
         if (!sight_.visible(position)) continue;
@@ -1277,6 +1330,8 @@ void Renderer::cues(const Game& game)
             else if (enemy.kind == Kind::Keeper)
                 stamp(EffectArt::Ward, p, 92, 70, .62f);
         }
+        if (enemy.kind == Kind::FengGuard)
+            ring(p, enemy.radius * 1.65f, 2, f.fengPatched ? Jade : Danger);
         if (enemy.kind == Kind::Duelist)
         {
             const auto accent = siteStyle(Source::Sword).tint;
@@ -1425,6 +1480,38 @@ void Renderer::trialArea(const Trial& trial)
     }
 }
 
+void Renderer::towerGate(const TowerGate& gate)
+{
+    constexpr std::array colors{Color{255,207,71,255}, Color{90,208,255,255}, Color{255,103,96,255}};
+    const auto draw = [&](Pointf at, int color, bool door) {
+        const auto p = project(at,camera_);
+        const auto tint = colors[color];
+        ellipse(p, 32, 24, {13,18,26,175}, {14,18,24,236});
+        ring(p, TowerGate::Touch, 2, tint);
+        if (door)
+        {
+            for (int side : {-1,1})
+                line(p+Pointf{side*12.f,-12}, p+Pointf{side*12.f,9}, 4, tint);
+            line(p+Pointf{-19,-13}, p+Pointf{19,-13}, 4, tint);
+            line(p+Pointf{-16,9}, p+Pointf{16,9}, 3, tint);
+            if (gate.hasKey()) ring(p, 40, 2, White);
+        }
+        else
+        {
+            ring(p-Pointf{9,2}, 10, 4, tint);
+            line(p+Pointf{-2,-2}, p+Pointf{18,-2}, 4, tint);
+            for (float x : {9.f,16.f}) line(p+Pointf{x,-2},p+Pointf{x,5},4,tint);
+        }
+        // One, two or three studs also identify the key without relying on color.
+        for (int i = 0; i <= color; ++i)
+            ellipse(p+Pointf{float(i*9-color*4),15}, 3, 3, tint, White, 8);
+    };
+    draw(gate.door, gate.seal.color, true);
+    if (!gate.hasKey())
+        for (int i = 0; i < int(gate.keys.size()); ++i)
+            if (!gate.taken[i]) draw(gate.keys[i], i, false);
+}
+
 void Renderer::pickups(const Combat& f)
 {
     for (const auto& drop : f.loot)
@@ -1489,7 +1576,7 @@ void Renderer::prepareActors(const Combat& f)
         sprites_.push_back({pose.sprite, p + jolt, size * pose.scale, tint, pose.flip, true, lift});
         if (e.strong())
         {
-            bars_.push_back({e.serial, p - Pointf{0, e.kind == Kind::Boss ? 106.f : 81.f},
+            bars_.push_back({e.serial, p - Pointf{0, e.phases > 1 ? 106.f : 81.f},
                 float(std::max(0, e.unit->vitals.hp)) / e.unit->vitals.maxHp, e.unit->invincible > 0});
         }
         if (e.strong() || e.kind == Kind::Guard)
@@ -2088,6 +2175,7 @@ void Renderer::draw(const Game& game, FrameSample sample, bool reduced)
     cues(game);
     pickups(f);
     drawSprites(f.frame);
+    if (f.tower) towerGate(*f.tower);
     attacks(f);
     enemyShots(f);
     atmosphere(f);

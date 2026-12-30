@@ -133,6 +133,7 @@ private:
     void drawFog();
     void step(Sprite& sprite, Pointf heading, float stride, float weight);
     void terrain(const Combat& fight);
+    void hiddenMark(const Combat& fight);
     void prepareTerrainPass();
     Sprite* scenery(TextureWarpper* tex, Pointf foot, float scale, float opacity,
         BiomeKitSpriteRef ref = {}, bool flip = false, int wallPorts = 0, float lift = 0);
@@ -158,6 +159,7 @@ private:
     void windup(const World& world, const Enemy& enemy);
     void telegraphs();
     void trialArea(const Trial& trial);
+    void towerGate(const TowerGate& gate);
     void pickups(const Combat& fight);
     void attacks(const Combat& fight);
     void damageNumbers(const Combat& fight);

@@ -17,7 +17,7 @@ struct ProfileReadOptions : glz::opts
 constexpr ProfileReadOptions ReadOptions{glz::opts{.error_on_missing_keys = true}};
 }
 
-// The first two editions had 6 stages and 12 feats. Version 3 had 8 stages and 12 feats.
+// Versions 1 and 2 had six stages. Versions 3 through 6 differ only in feat count.
 // Do not accept a truncated current file as an earlier one.
 struct OldStage
 {
@@ -32,12 +32,13 @@ struct OldProfile
     std::array<int, LegacyFeatCount> feats;
     std::optional<glz::raw_json_view> legacy = glz::raw_json_view{};
 };
-struct OldProfileV3
+template<int FeatCount>
+struct OldProfileWithCourts
 {
     int version{}, insight{}, runs{}, victories{}, equipped{};
     Table<Stage, StageRecord> stages{};
     Table<Perk, int> perks{};
-    std::array<int, LegacyFeatCount> feats{};
+    std::array<int, FeatCount> feats{};
     Legacy legacy;
     int pressureLimit{};
     int pressure{};
@@ -291,7 +292,7 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
     advance(Feat::BuildAllSecrets, std::popcount(unsigned(legacy.secrets)));
     advance(Feat::BuildAllQuests, questsDone);
 
-    // Secrets (82..99)
+    // Secrets
     advance(Feat::SecretFistOnly, won && hero == Hero::Wanderer && record.artsLearned == 1);
     advance(Feat::SecretInnRare, won && record.thornHits >= 10);
     advance(Feat::SecretLowAptitude, won && record.hasTwinsRelic
@@ -314,6 +315,15 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
     advance(Feat::SecretSunflower, won && stg == Stage::Palace && record.reflected >= 10);
     advance(Feat::SecretTaixuan, won && record.hasTaixuanMax && record.rerollsUsed == 0);
     advance(Feat::SecretBloodCity, won && record.hasBloodArt && record.halfHpBossKill);
+    advance(Feat::SecretFoshan, record.fengGuardsDefeated);
+    int signatures{};
+    for (int i = 0; i < id(Stage::Count); ++i)
+        if (stages[i].page && *Pages[i].signature) ++signatures;
+    advance(Feat::SecretDream, signatures);
+    advance(Feat::SecretEscort, veteranPlus && stg == Stage::Summit && record.finds.wonBell
+        && record.finds.shipments() >= 2);
+    advance(Feat::SecretPrequel, record.brewedMedicine);
+    if (record.hiddenVictory != Feat::Count) advance(record.hiddenVictory, 1);
 
     insight += reward.total();
     return reward;
@@ -322,7 +332,7 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
 bool Profile::valid() const
 {
     const auto counter = [](int n) { return n >= 0 && n <= 1'000'000'000; };
-    if (version != 4 || !legacy.valid() || !counter(insight) || !counter(runs) || victories < 0 || victories > runs) return false;
+    if (version != Version || !legacy.valid() || !counter(insight) || !counter(runs) || victories < 0 || victories > runs) return false;
     if (pressure < 0 || pressure > pressureLimit || pressureLimit > PressureMax) return false;
     if (equipped != -1 && (equipped < 0 || equipped >= id(Stage::Count) || !stages[equipped].page)) return false;
     for (int rank : perks)
@@ -366,19 +376,22 @@ std::optional<Profile> parseProfile(std::string_view data)
         legacy.stories.fill({-1, -1});
     };
     prepareCollection(profile.legacy);
-    if (glz::read<ReadOptions>(profile, data) || profile.version != 4)
+    if (glz::read<ReadOptions>(profile, data) || profile.version != Profile::Version)
     {
-        OldProfileV3 v3;
-        prepare(v3);
-        prepareCollection(v3.legacy);
-        if (!glz::read<ReadOptions>(v3, data) && v3.version == 3)
+        const auto migrate = [&](auto old, int version)
         {
-            profile = {.insight = v3.insight, .runs = v3.runs, .victories = v3.victories,
-                .equipped = v3.equipped, .stages = v3.stages, .perks = v3.perks,
-                .legacy = v3.legacy, .pressureLimit = v3.pressureLimit, .pressure = v3.pressure};
-            std::ranges::copy(v3.feats, profile.feats.begin());
-        }
-        else
+            prepare(old);
+            prepareCollection(old.legacy);
+            if (glz::read<ReadOptions>(old, data) || old.version != version) return false;
+            profile = {.insight = old.insight, .runs = old.runs, .victories = old.victories,
+                .equipped = old.equipped, .stages = old.stages, .perks = old.perks,
+                .legacy = old.legacy, .pressureLimit = old.pressureLimit, .pressure = old.pressure};
+            std::ranges::copy(old.feats, profile.feats.begin());
+            return true;
+        };
+        if (!migrate(OldProfileWithCourts<V5FeatCount>{}, 5)
+            && !migrate(OldProfileWithCourts<V4FeatCount>{}, 4)
+            && !migrate(OldProfileWithCourts<LegacyFeatCount>{}, 3))
         {
             OldProfile original;
             prepare(original);

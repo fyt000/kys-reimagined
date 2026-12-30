@@ -114,6 +114,14 @@ World::World(const Expedition& expedition) : stage_(expedition.stage), seed_(exp
     scenery_(across_*across_)
 {
     layRoads();
+    const auto& secret = HiddenFights[id(stage_)];
+    if (secret.available(expedition))
+    {
+        const auto& plan = stageMap(stage_);
+        assert(plan.occupied(secret.district.x, secret.district.y));
+        const auto spot = (secret.district - origin_) * plan.pitch + secret.offset;
+        hiddenSite_ = tile(spot.x, spot.y);
+    }
     // Districts and solid footprints belong to the stage. The run seed changes
     // the weather and surface details without moving a door or blocking a route.
     std::ranges::stable_sort(sites_, {}, [](const Landmark& s) { return lengthSquared(s.position); });
@@ -263,6 +271,7 @@ const Scenery& World::scenery(int x, int y) const
     prop = {p, std::uint32_t(ChessRunRandom::rank(seed_, key)), 0};
     if ((key>>32)%5 == 0 || lengthSquared(p) < 220*220 || trail(p) > .28f ||
         surfaceAt(p) != Surface::Land || wallAt(p, SceneryClearance) || !contains(p)) return prop;
+    if (hiddenSite_ && lengthSquared(p-*hiddenSite_) < 150*150) return prop;
     for (const auto& site : sites_)
     {
         // A tall foreground tree can hide an open-air desk or pool from view.

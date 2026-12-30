@@ -260,13 +260,43 @@ void Combat::beggarWarcry()
     });
 }
 
+void TowerGate::place(const World& world, Pointf center)
+{
+    door = center;
+    taken = {};
+    // Project onto reachable ground first. At a bend several bearings can
+    // land on the same point, so spread subsequent keys as far apart as possible.
+    std::array<Pointf, 48> spots;
+    for (int i = 0; i < int(spots.size()); ++i)
+    {
+        const auto radial = polar((i+seal.floor)*Tau/24);
+        spots[i] = world.arrival(center, center + radial*(i < 24 ? 184 : 118));
+        world.resolve(spots[i], Player::Radius, {});
+    }
+    for (int i = 0; i < int(keys.size()); ++i)
+    {
+        const auto clearance = [&](Pointf p) {
+            float closest = lengthSquared(p-center);
+            for (int j = 0; j < i; ++j) closest = std::min(closest, lengthSquared(p-keys[j]));
+            if (closest < 4*Touch*Touch) return std::pair{0, closest};
+            if (!world.clearView(center, p)) return std::pair{1, closest};
+            // The near wall rises about 80 screen pixels over the floor behind it.
+            const bool covered = world.wallAt(p, 56) || world.wallAt(p+Pointf{0,106}, 56);
+            return std::pair{covered ? 2 : 3, closest};
+        };
+        keys[i] = *std::ranges::max_element(spots, {}, clearance);
+    }
+}
+
 void Combat::spawn(Enemy enemy, int hp, Appearance look)
 {
     auto& unit = battle.enter(1, hp);
     unit.motion.position = enemy.position;
     setAppearance(unit, look);
     unit.damage.controlImmune = enemy.strong();
-    if (enemy.kind == Kind::Boss) unit.damage.minimumHp = hp * 2 / 3;
+    if (enemy.kind == Kind::Boss) enemy.phases = 3;
+    if (enemy.kind == Kind::HiddenBoss) enemy.phases = HiddenFights[id(expedition.stage)].phases;
+    if (enemy.phases > 1) unit.damage.minimumHp = enemy.phaseFloor(hp);
     if (enemy.kind == Kind::Guard || (enemy.kind == Kind::Champion && enemy.faction().style == ChampionStyle::Sword)
         || (enemy.kind == Kind::Elite && enemy.faction().formation == Formation::Wall))
         shield(unit, BattleResource::Shield, hp / 4);
@@ -680,6 +710,12 @@ void Combat::advanceWave()
         if (enemy.lastCounter == returns || !Battle::battleWaveContacts(w.form(), w.origin, w.forward,
             inner, outer, enemy.radius, enemy.position, w.slope)) return;
         enemy.lastCounter = returns;
+        if (enemy.kind == Kind::FengGuard && w.move == Counter::Edge && !fengPatched)
+        {
+            fengPatched = true;
+            playerCue(BattleCommonVfx::CuePositive);
+            show(Visual::Flash, enemy.position, Art::Count, 160, 22);
+        }
         const bool quake = w.move == Counter::Quake;
         strike(enemy, Art::Count, damage, quake ? 13.f : 4.f, enemy.position - w.origin);
         if (quake) immobilize(enemy, player, BattleStatusKind::Stun, ticks(.8f));
@@ -949,8 +985,23 @@ void Combat::receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& h
     else if (target.damage.minimumHp && target.vitals.hp == target.damage.minimumHp)
     {
         ++enemy.phase;
-        target.damage.minimumHp = target.vitals.maxHp * (2 - enemy.phase) / 3;
+        target.damage.minimumHp = enemy.phaseFloor(target.vitals.maxHp);
         target.invincible = ticks(2.8f);
+        if (enemy.kind == Kind::HiddenBoss)
+        {
+            enemy.winding = enemy.charging = 0;
+            target.invincible = ticks(1.6f);
+            if (expedition.stage == Stage::Sanctum)
+            {
+                target.invincible = ticks(.6f);
+                const auto seal = std::ranges::find(TowerSeals, enemy.phase+1, &TowerSeal::floor);
+                if (seal != TowerSeals.end())
+                {
+                    tower.emplace(*seal);
+                    tower->place(world, player.position);
+                }
+            }
+        }
         enemy.cooldown = 1;
         show(Visual::Flash, enemy.position, Art::Count, 180, 36);
         feedback.shake = std::max(feedback.shake, 10.f);

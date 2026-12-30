@@ -12,6 +12,7 @@ namespace KysChess::Swarm
 namespace
 {
 constexpr float Tau = 2 * std::numbers::pi_v<float>;
+constexpr int FengChargeInterval = 38;
 
 struct Archetype
 {
@@ -26,8 +27,9 @@ constexpr std::array Types{
     Archetype{12, 1.f, .92f, 10}, Archetype{14, 1.35f, 1.04f, 14},
     Archetype{21, 10.f, .96f, 18}, Archetype{33, 1.f, 1.02f, 24}, Archetype{11, .46f, 1.18f, 5},
     Archetype{23, 21.f, 1.20f, 17}, Archetype{27, 1.f, 1.26f, 19}, Archetype{19, 7.2f, 1.18f, 14},
+    Archetype{20, 24.f, 1.24f, 24}, Archetype{30, 1.f, 1.34f, 76}, Archetype{14, 2.f, 1.16f, 20},
 };
-static_assert(Types.size() == id(Kind::Duelist) + 1);
+static_assert(Types.size() == id(Kind::Star) + 1);
 
 float moveSpeed(const Combat& fight, const Battle::BattleRuntimeUnitRecord& unit, float base)
 {
@@ -104,22 +106,31 @@ int Game::experienceNeeded() const
 
 const Enemy* Game::duel() const
 {
-    // Keep the first champion on the bar until defeated. A keeper takes
-    // precedence over a nearby elite, even when its escorts arrived first.
+    // The optional fight takes the bar from champions, but never from the dream lord.
+    const Enemy* champion{};
     const Enemy* keeper{};
     const Enemy* elite{};
     for (const auto& e : fight_.crowd.enemies)
     {
-        if (e.kind == Kind::Boss || (e.kind == Kind::Champion && !bossArrived())) return &e;
+        if (e.kind == Kind::Boss || (hiddenOpponent(e.kind) && !bossArrived())) return &e;
+        if (e.kind == Kind::Champion && !champion) champion = &e;
         if (e.kind == Kind::Keeper) keeper = &e;
         if (e.kind == Kind::Elite && !elite && e.pattern && lengthSquared(e.position - fight_.player.position) < 510*510)
             elite = &e;
     }
-    return keeper ? keeper : elite;
+    return champion ? champion : keeper ? keeper : elite;
 }
 
 Opponent Game::opponent(const Enemy* current) const
 {
+    if (current && hiddenOpponent(current->kind))
+    {
+        const auto& fight = HiddenFights[id(fight_.expedition.stage)];
+        if (fight_.fengShielded())
+            return {fight.foe.name, current->unit->headId, "護體或輕功接下衝鋒，再用回鋒擊中家丁，破除四人護體。"};
+        return {fight.foe.name, current->unit->headId, fight_.fengPatched ?
+            "削弱補丁已生效。擊敗四名家丁可得裝備。" : fight.hint};
+    }
     if (current && current->kind == Kind::Keeper) return {"守卷人", current->unit->headId, "擊敗守卷人，奪回殘卷。"};
     if (current && current->kind == Kind::Elite)
         return {current->faction().elite.name, current->unit->headId, current->faction().drill().eliteMove};
@@ -269,9 +280,11 @@ void Game::visit(const Landmark& site)
     case Source::Spring:
         if (f.world.springsVisited() > 1)
         {
-            f.medicine(f.build.stats().life / 4);
+            const bool brew = f.record.tempers && !f.record.brewedMedicine;
+            f.record.brewedMedicine |= brew;
+            f.medicine(brew ? f.build.stats().life : f.build.stats().life / 4);
             absorb();
-            notify(Notice::Rest);
+            notify(brew ? Notice::Medicine : Notice::Rest);
             return;
         }
         if (!owns(Artifact::Map)) notify(Notice::ArtifactClue);
@@ -365,12 +378,75 @@ bool Game::skipOffer()
     return true;
 }
 
+void Game::seekHiddenFight()
+{
+    auto& f = fight_;
+    const auto mark = f.hiddenMark();
+    if (!mark) return;
+    const auto& p = f.player;
+    const auto offset = p.position - *mark;
+    const float d2 = lengthSquared(offset);
+    if (d2 > 92*92)
+    {
+        ritualStep_ = 0;
+        return;
+    }
+    switch (f.expedition.stage)
+    {
+    case Stage::Bamboo:
+        if (d2 > 36*36 || lengthSquared(p.position-p.previous) > 0) ritualStep_ = 0;
+        else ++ritualStep_;
+        if (ritualStep_ < ticks(3)) return;
+        break;
+    case Stage::Peach:
+        if (d2 > 36*36 || p.guard != Player::GuardDuration) return;
+        break;
+    case Stage::Summit:
+        // Cross both edges of the slab. Holding one direction cannot repeat a step.
+        if (std::abs(offset.y) > 32) ritualStep_ = 0;
+        else if ((ritualStep_ == 1 ? offset.x : -offset.x) >= 24) ++ritualStep_;
+        if (ritualStep_ < 3) return;
+        break;
+    case Stage::Sanctum:
+    {
+        // Clockwise from north. Cutting through the center or reversing breaks the circle.
+        if (d2 < 22*22) ritualStep_ = 0;
+        const auto axis = polar((ritualStep_-1)*Tau/4);
+        if (dot(offset, axis) >= 24 && std::abs(dot(offset, perpendicular(axis))) <= 22) ++ritualStep_;
+        else if (ritualStep_ && dot(offset, axis) < -24) ritualStep_ = 0;
+        if (ritualStep_ < 5) return;
+        break;
+    }
+    case Stage::Pass:
+        if (d2 > 36*36 || !p.landed) return;
+        break;
+    default: std::unreachable();
+    }
+    f.secretFound = true;
+    if (f.expedition.stage == Stage::Peach)
+    {
+        for (int i = 0; i < FengGuardCount; ++i)
+        {
+            spawn(Kind::FengGuard, spawnPoint(i*Tau/4, 278), FengUniform);
+            f.crowd.enemies.back().cooldown = 30 + FengChargeInterval * i;
+        }
+        notify(Notice::FengGuards);
+    }
+    else
+    {
+        spawn(Kind::HiddenBoss, spawnPoint(float((-*mark).getAngle()), 332), Sect::Count);
+        f.crowd.enemies.back().cooldown = 30;
+        notify(Notice::HiddenFight);
+    }
+}
+
 bool Game::passEquipment()
 {
     if (!offer_ || offer_->cards[0].gift != Gift::Gear) return false;
-    offer_.reset();
     fight_.record.treasure += 8;
+    if (offer_->source == Source::Shrine && canMeetFengGuards(fight_.expedition)) fight_.fengInvited = true;
     if (notice() != Notice::ShrineFound) notify(Notice::Bank);
+    offer_.reset();
     nextReward_ = fight_.frame + RewardInterval;
     decide();
     return true;
@@ -528,15 +604,17 @@ Pointf Game::spawnPoint(float angle, float distance) const
     return fight_.world.arrival(player, player + offset);
 }
 
-void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursuer)
+bool Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursuer)
 {
     auto& f = fight_;
     // Even a saturated field has room for all scheduled fights and an active trial.
     constexpr int longest = std::ranges::max(Stages, {}, &StageInfo::seconds).seconds;
     constexpr int champions = (longest-ChampionCutoff)/ChampionInterval;
     constexpr int elites = 1 + (longest-FirstElite-1)/eliteInterval(Tier::Abyss);
-    constexpr int reserve = 3 + 1 + 1 + champions + elites; // Duelists, keeper, boss and reinforcements.
-    if (!isStrong(kind) && f.crowd.enemies.size() >= Crowd::Capacity-reserve) return;
+    const int hidden = canMeetFengGuards(f.expedition) ? FengGuardCount : int(f.world.hiddenSite().has_value());
+    const bool callingStars = f.secretFound && f.expedition.stage == Stage::Bamboo && starsCalled_ < StarCount-1;
+    const int reserve = 3 + 1 + 1 + champions + elites + hidden + (callingStars && kind != Kind::Star ? 36 : 0);
+    if (!isStrong(kind) && f.crowd.enemies.size() >= Crowd::Capacity-reserve) return false;
     assert(f.crowd.enemies.size() < Crowd::Capacity);
     const auto& tier = Tiers[id(f.expedition.tier)];
     const auto& type = Types[id(kind)];
@@ -549,18 +627,22 @@ void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursu
     const float p2 = progress * progress;
     const float p3 = p2 * progress;
     const float base = 32.f + progress * 125.f + p2 * (340.f + 95.f * id(f.expedition.tier)) + p3 * 460.f;
-    const float health = boss ? 68000.f + stage * 12000.f :
+    const float lordHealth = 68000.f + stage * 12000.f;
+    const float health = boss ? lordHealth : kind == Kind::HiddenBoss ? std::max(120000.f, lordHealth * 1.2f) :
         kind == Kind::Champion ? 2200.f + 19000.f * p2 + 5200.f * progress : base * type.health;
-    const int hp = int(strength * health);
+    const int hp = int(strength * (kind == Kind::FengGuard ? std::max(26000.f, health) : health));
     const float lateSurge = f.record.seconds >= crossover(f.expedition.stage) ? 14.f : 0.f;
     const float pace = (86.f + progress * 68.f + stage * 3.f + lateSurge) * tier.speed * type.speed;
     const int power = std::max(1, int((type.power * 1.15f + stage * 1.5f + progress * 11.f + p2 * 8.f) * tier.damage));
     const int serial = ++nextSerial_;
-    const auto look = boss ? f.catalog.bosses[stage] : roster_.draw(sect, kind, f.random, post.captain == serial);
+    const auto look = boss ? f.catalog.bosses[stage] : hiddenOpponent(kind) ? f.catalog.hiddenBosses[stage] :
+        kind == Kind::Star ? f.catalog.stars[starsCalled_] :
+        roster_.draw(sect, kind, f.random, post.captain == serial);
     f.world.resolve(position, type.size, {});
     f.spawn({.position = position, .serial = serial, .kind = kind,
         .radius = type.size, .speed = pace, .power = power,
         .cooldown = kind == Kind::Champion ? 40 : 38 + serial % 58, .sect = sect, .post = post, .pursuer = pursuer}, hp, look);
+    return true;
 }
 
 void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall)
@@ -878,6 +960,115 @@ void Game::bossAttack(Enemy& boss, Pointf aim)
     boss.cooldown = (enraged ? 78 : 104) - id(f.expedition.tier) * 7;
 }
 
+void Game::starFormation(Enemy& leader)
+{
+    auto& f = fight_;
+    const int target = starTarget(leader.phase);
+    if (f.starsDefeated == target) return;
+    leader.unit->invincible = std::max(leader.unit->invincible, 2);
+    // Count only successful arrivals. A packed battlefield can delay a rank
+    // without losing a star or consuming a scheduled officer's slot.
+    while (starsCalled_ < target)
+    {
+        const auto position = spawnPoint(starsCalled_*Tau/36, 386 + 52*(starsCalled_%3));
+        if (!spawn(Kind::Star, position, Sect::Count, {}, true)) break;
+        ++starsCalled_;
+    }
+}
+
+void Game::towerGate(Enemy& keeper)
+{
+    auto& f = fight_;
+    auto& gate = *f.tower;
+    const auto player = f.player.position;
+    const auto touched = [&](Pointf point) {
+        return lengthSquared(point-player) <= TowerGate::Touch*TowerGate::Touch;
+    };
+    // Keep the entire puzzle in reach if the fight moves to another room.
+    if (lengthSquared(player-gate.door) > 420*420) gate.place(f.world, player);
+    if (gate.hasKey() && touched(gate.door))
+    {
+        f.playerCue(BattleCommonVfx::CuePositive);
+        f.show(Visual::Flash, gate.door, Art::Count, 135, 24);
+        f.tower.reset();
+        return;
+    }
+    keeper.unit->invincible = std::max(keeper.unit->invincible, 2);
+    if (gate.hasKey()) return;
+    for (int i = 0; i < int(gate.keys.size()); ++i)
+    {
+        if (gate.taken[i] || !touched(gate.keys[i])) continue;
+        gate.taken[i] = true;
+        if (gate.hasKey()) f.playerCue(BattleCommonVfx::CuePositive);
+        else f.hazard(gate.keys[i], 98, 42, keeper.power, BattleStatusKind::Bleed);
+        break;
+    }
+}
+
+void Game::hiddenAttack(Enemy& e, Pointf aim)
+{
+    auto& f = fight_;
+    const auto center = f.player.position;
+    const auto across = perpendicular(aim);
+    const int tier = id(f.expedition.tier);
+    const int turn = e.pattern;
+    const auto fan = [&](int wings, float spacing, float speed) {
+        for (int i = -wings; i <= wings; ++i)
+            f.shoot(e.position, Pointf(aim).rotate(i*spacing)*speed, e.power);
+    };
+    switch (f.expedition.stage)
+    {
+    case Stage::Bamboo:
+    {
+        // Borrow the actual champion moves, cycling through every style learned so far.
+        championAttack(e, aim, StarStyles[e.phase - turn%(e.phase+1)]);
+        f.hazard(center + f.player.heading*128, 88, 42, e.power);
+        e.cooldown = 97 - 6*e.phase - 4*tier;
+        return;
+    }
+    case Stage::Summit:
+    {
+        for (int side : {-1,1})
+            for (int i = -1; i <= 1; ++i)
+                f.hazard(center+across*(side*128)+aim*(i*104), 59,
+                    (side == (turn%2 ? 1 : -1) ? 32 : 56) - e.phase*3, e.power);
+        e.windUp(aim, 48 - 6*e.phase);
+        // The ground shock picks its target at the end of the wind-up.
+        f.hazard(center, 68, 32-3*e.phase, e.power);
+        f.hazard(center+f.player.heading*110, 68, 49-3*e.phase, e.power);
+        e.cooldown = 112 - 9*e.phase - tier*4;
+        break;
+    }
+    case Stage::Sanctum:
+    {
+        const int climb = e.phase/4;
+        f.hazard(center, 81, 49-3*climb, e.power, BattleStatusKind::Bleed);
+        fan(2+climb, .29f, 252+climb*24.f);
+        // Crossed rows of needles leave a moving seam to reach the next key.
+        for (int side : {-1,1})
+            for (int i = -2-climb; i <= 2+climb; ++i)
+            {
+                if (i == (turn+side+3)%3-1) continue;
+                f.shoot(center + across*(side*381) + aim*(i*75), across*(-side*(206+climb*25)), e.power);
+            }
+        e.cooldown = 99 - 9*climb - 4*tier;
+        break;
+    }
+    case Stage::Pass:
+        // Each capture shortens the warning and adds another pair of arrows.
+        e.windUp(aim, 54 - 4*e.phase);
+        fan(1+e.phase, .24f, 230+e.phase*16.f);
+        for (int side : {-1,1})
+            for (int i = 0; i <= e.phase/2; ++i)
+                f.hazard(center+aim*(100*i-100)+across*(side*141), 64,
+                    64-4*e.phase+10*i, e.power, BattleStatusKind::Bleed);
+        e.cooldown = 123 - 7*e.phase - 3*tier;
+        break;
+    default: std::unreachable();
+    }
+    ++e.pattern;
+}
+
 void Game::eliteAttack(Enemy& e, Pointf aim)
 {
     auto& f = fight_;
@@ -915,13 +1106,13 @@ void Game::eliteAttack(Enemy& e, Pointf aim)
     e.cooldown = 132 - 7 * id(f.expedition.tier);
 }
 
-void Game::championAttack(Enemy& e, Pointf aim)
+void Game::championAttack(Enemy& e, Pointf aim, ChampionStyle style)
 {
     auto& f = fight_;
     const bool furious = e.unit->vitals.hp * 2 < e.unit->vitals.maxHp;
     const float angle = e.pattern++ * .62f;
     const auto center = f.player.position;
-    if (e.faction().style == ChampionStyle::Sword)
+    if (style == ChampionStyle::Sword)
     {
         // Parallel slashes leave the center free just long enough for a delayed lunge.
         for (int side : {-1,1})
@@ -929,7 +1120,7 @@ void Game::championAttack(Enemy& e, Pointf aim)
                 f.hazard(center + perpendicular(aim)*(side*126) + aim*(i*94), 53, 46+i*6, e.power);
         e.windUp(aim, furious ? 32 : 43);
     }
-    else if (e.faction().style == ChampionStyle::Needles)
+    else if (style == ChampionStyle::Needles)
     {
         // Rotate a missing pair of needles so the safe passage changes each volley.
         const int count = furious ? 16 : 12;
@@ -970,6 +1161,11 @@ void Game::advanceCrowd()
             continue;
         }
         if (e.cooldown) --e.cooldown;
+        if (e.kind == Kind::HiddenBoss)
+        {
+            if (f.expedition.stage == Stage::Bamboo) starFormation(e);
+            if (f.tower) towerGate(e);
+        }
         const auto offset = player - e.position;
         const float d2 = lengthSquared(offset);
         if (d2 > 1310 * 1310)
@@ -990,9 +1186,31 @@ void Game::advanceCrowd()
             speed += 24 + std::min(180, (f.record.seconds - bossTime()) * 4);
             if (e.cooldown == 0 && d2 < 650 * 650) bossAttack(e, aim);
         }
+        else if (e.kind == Kind::HiddenBoss)
+        {
+            speed += 52;
+            if (!e.cooldown && d2 < 690*690) hiddenAttack(e, aim);
+            if (f.expedition.stage == Stage::Summit && e.winding == 1)
+            {
+                // Lock in the third punch after both jabs. The warning stays put once drawn.
+                const bool ninth = e.pattern%3 == 0;
+                f.hazard(player, ninth ? 196.f : 112.f, 35-2*e.phase, e.power*(ninth ? 3 : 2));
+            }
+            if (d2 < 188*188) speed *= .40f;
+        }
+        else if (e.kind == Kind::FengGuard)
+        {
+            if (f.fengShielded()) e.unit->invincible = std::max(e.unit->invincible, 2);
+            if (!e.cooldown && d2 < 410*410)
+            {
+                e.windUp(aim, f.fengPatched ? 54 : 44);
+                e.cooldown = FengChargeInterval * FengGuardCount;
+            }
+            if (d2 < 215*215) speed *= .2f;
+        }
         else if (e.kind == Kind::Champion)
         {
-            if (!e.cooldown && d2 < 585*585) championAttack(e, aim);
+            if (!e.cooldown && d2 < 585*585) championAttack(e, aim, e.faction().style);
             if (e.faction().style != ChampionStyle::Sword && d2 < 210*210) speed *= .52f;
         }
         else if (e.kind == Kind::Elite)
@@ -1034,6 +1252,7 @@ void Game::advanceCrowd()
                 }
             }
         }
+        const bool fengCharge = e.kind == Kind::FengGuard && e.charging && !f.fengPatched;
         if (e.charging)
         {
             --e.charging;
@@ -1057,7 +1276,8 @@ void Game::advanceCrowd()
         f.world.resolve(e.position, e.radius, delta);
         e.stride += (e.position - e.previous).norm();
         const float reach = Player::Radius + e.radius;
-        if (lengthSquared(e.position - player) < reach * reach && f.wound(e.power, Counter::Edge))
+        const int power = fengCharge ? FengChargePower : e.power;
+        if (lengthSquared(e.position - player) < reach * reach && f.wound(power, Counter::Edge))
             e.momentum = -aim * 9;
     }
     f.crowd.index(player);
@@ -1119,13 +1339,22 @@ void Game::fatalities()
                 notify(Notice::ChampionDown);
             }
             if (e.kind == Kind::Duelist) ++trial_.progress;
+            if (e.kind == Kind::Star) ++f.starsDefeated;
+            if (e.kind == Kind::HiddenBoss || (e.kind == Kind::FengGuard && ++f.record.fengGuardsDefeated == FengGuardCount))
+            {
+                if (e.kind == Kind::HiddenBoss) f.record.hiddenVictory = HiddenFights[id(f.expedition.stage)].feat;
+                ++pendingEquipment_;
+                absorb();
+                notify(e.kind == Kind::FengGuard ? Notice::FengDefeated : Notice::HiddenVictory);
+            }
             if (e.strong() && f.build.has(Trait::Duelist)) f.restore(12);
             if (e.diedPoisoned && f.build.pieces(Suit::Venom) == 3) f.spill(e.position, Art::Venom);
             if (e.chilled() && f.build.has(Relic::IceWine)) f.spill(e.position, Art::Flames);
             if (f.build.has(Relic::Signet) && f.record.kills % 40 == 0) ++waves;
             if (f.build.has(Relic::Blade) && f.record.kills % 20 == 0) f.restore(3);
             if (f.build.has(Relic::Fire) && f.record.kills % 5 == 0) explosions_.push_back(e.position);
-            if (e.pursuer || e.kind == Kind::Echo || e.kind == Kind::Champion || e.kind == Kind::Duelist) continue;
+            if (e.pursuer || e.kind == Kind::Echo || e.kind == Kind::Champion ||
+                e.kind == Kind::Duelist || hiddenOpponent(e.kind)) continue;
             const int roll = f.random.nextInt(ChessRngStream::Shop, 10000);
             if (e.strong() || roll < 10 * f.build.stats().fortune) f.drop(e.position, Loot::Chest, 1);
             else if (roll < 29) f.drop(e.position, Loot::Magnet, 1);
@@ -1330,8 +1559,11 @@ void Game::tick(Input input)
         // Only a move already held when the button was pressed can be released.
         if (input.counter && !f.player.unit->controlled()) f.returnMove();
         battleEvents();
+        seekHiddenFight();
         advanceCrowd();
+        const bool patched = f.fengPatched;
         if (f.player.unit->alive) f.advance();
+        if (!patched && f.fengPatched) notify(Notice::FengPatch);
     }
     if (!revived && f.player.revived)
     {

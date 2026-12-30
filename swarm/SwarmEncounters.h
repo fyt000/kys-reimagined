@@ -3,15 +3,17 @@
 #include "Point.h"
 #include "SwarmBuild.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace KysChess::Swarm
 {
-enum class Kind { Foot, Runner, Guard, Archer, Rider, Elite, Boss, Echo, Keeper, Champion, Duelist };
+enum class Kind { Foot, Runner, Guard, Archer, Rider, Elite, Boss, Echo, Keeper, Champion, Duelist, FengGuard, HiddenBoss, Star };
+constexpr bool hiddenOpponent(Kind kind) { return kind == Kind::FengGuard || kind == Kind::HiddenBoss; }
 constexpr bool isStrong(Kind kind)
 {
     return kind == Kind::Boss || kind == Kind::Elite || kind == Kind::Keeper ||
-        kind == Kind::Champion || kind == Kind::Duelist;
+        kind == Kind::Champion || kind == Kind::Duelist || hiddenOpponent(kind);
 }
 
 enum class Sect : std::uint8_t
@@ -28,6 +30,14 @@ enum class Sect : std::uint8_t
 };
 enum class Formation { Serpent, Fan, Wedge, Pincer, Wall, Cross, Count };
 enum class ChampionStyle { Sword, Needles, Palm, Count };
+
+// The Foshan doormen look like ordinary footmen, even on the boss bar.
+inline constexpr Sect FengUniform = Sect::Palace;
+inline constexpr int FengChargePower = 150;
+inline bool canMeetFengGuards(const Expedition& run)
+{
+    return run.hero == Hero::Fox && run.stage == Stage::Peach;
+}
 
 struct FormationInfo
 {
@@ -102,6 +112,45 @@ inline constexpr Table<Sect, SectInfo> Sects{{
     {"少林寺", Formation::Wall, {"少林弟子","少林弟子","空性"}, {"達摩院首座","空聞"}, {"羅漢掌影","玄慈"}, ChampionStyle::Palm},
     {"全真教", Formation::Wedge, {"全真教徒","郝大通","丘處機"}, {"丹陽真人","馬鈺"}, {"重陽劍影","王重陽"}, ChampionStyle::Sword},
     {"逍遙派", Formation::Fan, {"蘇星河","蘇星河","虛竹"}, {"白虹掌影","李秋水"}, {"天山符影","天山童姥"}, ChampionStyle::Needles}
+}};
+
+// District coordinates follow the atlas. Offsets are in ground tiles, away
+// from the centerline of a road. These places never enter the landmark index.
+struct HiddenFight
+{
+    Point district, offset;
+    Officer foe;
+    Feat feat = Feat::Count;
+    Tier minimumTier{};
+    int phases{};
+    const char* hint{};
+
+    bool available(const Expedition& run) const
+    {
+        return feat != Feat::Count && run.tier >= minimumTier &&
+            (feat != Feat::SecretFoshan || canMeetFengGuards(run));
+    }
+};
+
+// Two ranks of earth stars, then the heavenly stars including their leader.
+inline constexpr int StarCount = 108;
+constexpr int starTarget(int phase) { return std::min(36*(phase+1), StarCount-1); }
+inline constexpr std::array StarStyles{ChampionStyle::Palm, ChampionStyle::Needles, ChampionStyle::Sword};
+
+inline const Table<Stage, HiddenFight> HiddenFights{{
+    {{5,6}, {12,12}, {"天魁星","小蝦米"}, Feat::SecretStars, Tier::Veteran, int(StarStyles.size()),
+        "森羅萬象能借眾星絕技。先破金環星陣，再攻天魁。"},
+    {{2,0}, {-12,0}, {"鳳府家丁",Sects[id(FengUniform)].ranks.front()}, Feat::SecretFoshan, Tier::Story, 1,
+        "衝鋒威力高達一百五十！用回鋒擊中一人，便能削弱四人。"},
+    {{10,0}, {12,-12}, {"小蝦米","小蝦米"}, Feat::SecretPassage, Tier::Veteran, 3,
+        "野球拳兩拳追身，第三拳震地。留輕功閃第九拳！"},
+    {},
+    {{0,12}, {-9,9}, {"東方不敗","東方不敗"}, Feat::SecretTower, Tier::Abyss, 15,
+        "魔塔十五層，找同色鑰匙回門取五嶽印。小心繡針！"},
+    {},
+    {{0,0}, {-14,-14}, {"南蠻王","達爾巴"}, Feat::SecretCaptures, Tier::Abyss, 7,
+        "每擒一次，下一輪衝鋒更快。避開刀陣，留輕功過箭雨。"},
+    {}
 }};
 
 struct Territory

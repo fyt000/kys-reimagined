@@ -25,6 +25,8 @@ public:
     const ChessGameContent chess;
     Table<Hero, Appearance> heroes;
     Table<Stage, Appearance> bosses;
+    Table<Stage, Appearance> hiddenBosses{};
+    std::array<Appearance, StarCount-1> stars{};
     Table<Sect, Garrison> garrisons;
     std::vector<Appearance> cast;
 

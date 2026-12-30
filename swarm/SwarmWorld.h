@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace KysChess::Swarm
@@ -105,6 +106,7 @@ public:
     const std::vector<Room>& rooms() const { return rooms_; }
     const auto& camps() const { return camps_; }
     const auto& treasureGates() const { return treasureGates_; }
+    std::optional<Pointf> hiddenSite() const { return hiddenSite_; }
     const Camp* enterCamp(Pointf player);
     const Camp* localCamp(Pointf player) const;
     Surface surface(int x, int y) const { return terrain_.get(x,y).floor; }
@@ -133,6 +135,7 @@ public:
     void routeTo(Pointf target);
     Pointf pursuit(Pointf position, Pointf target) const;
     Pointf arrival(Pointf player, Pointf proposed) const;
+    bool clearView(Pointf from, Pointf to) const;
 
     template<class Visitor>
     void nearby(Pointf center, float halfWidth, float halfHeight, Visitor visit) const
@@ -167,6 +170,7 @@ private:
     int extent_{}, across_{};
     std::array<Camp, 3> camps_{};
     std::vector<std::array<Pointf, 2>> treasureGates_;
+    std::optional<Pointf> hiddenSite_;
     std::vector<Room> rooms_;
     SwarmGrid<Tile> terrain_;
     std::vector<std::vector<Wall>> walls_;
@@ -179,7 +183,6 @@ private:
     void addRoom(Room room);
     void court(const Landmark& site);
     void addWall(Pointf a, Pointf b);
-    bool clearView(Pointf from, Pointf to) const;
     void pond(Pointf center, std::uint32_t variation);
     SwarmGrid<std::uint8_t> paths_;
     void connect(Pointf from, Pointf to);

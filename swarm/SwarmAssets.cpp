@@ -235,6 +235,8 @@ void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedi
 
     const int hero = content.heroes[id(expedition.hero)].fighter;
     const int boss = content.bosses[id(stage_)].fighter;
+    if (HiddenFights[id(stage_)].available(expedition))
+        queue.addTexture("江湖故人", "head", content.hiddenBosses[id(stage_)].head, LoadPolicy::Required);
     for (const auto sect : Territories[id(stage_)].factions())
     {
         const auto& info = content.garrisons[id(sect)];
