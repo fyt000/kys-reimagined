@@ -7,6 +7,7 @@
 #include "ChessVfxIds.h"
 #include "ChessGameContent.h"
 #include "battle/BattleWaveGeometry.h"
+#include "battle/BattleDamageQueue.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -17,6 +18,63 @@
 
 using namespace KysChess;
 using namespace KysChess::Battle;
+
+TEST_CASE("Shared impact art follows delivery and clips reveal from the projectile head", "[battle][vfx][swarm]")
+{
+    BattleVfxProfile profile;
+    profile.flight = {10, 4, {.5f, 1}};
+    profile.impact = {14, 6};
+    profile.meleeImpact = BattleVfxClip{20, 6};
+    profile.chainImpact = BattleVfxClip{26, 4};
+    CHECK(battleImpactClip(profile, BattleAttackForm::Ranged).start == 14);
+    CHECK(battleImpactClip(profile, BattleAttackForm::Melee).start == 20);
+    CHECK(battleImpactClip(profile, BattleAttackForm::Chain).start == 14);
+    profile.chainImpactFrames = 9;
+    CHECK(battleImpactClip(profile, BattleAttackForm::Chain).start == 26);
+    CHECK(battleVfxFrame(profile.flight, BattleVfxPhase::Flight, 9, 4) == 11);
+    CHECK(battleVfxFrame(profile.impact, BattleVfxPhase::Impact, 5.5f, 11) == 17);
+    CHECK(battleVfxFrame(profile.impact, BattleVfxPhase::Impact, 11, 11) == 19);
+    CHECK(battleVfxFrame({}, BattleVfxPhase::Flight, 0, 1) == -1);
+    profile.bodyLength = 160;
+    profile.shadow = BattleVfxShadow::Shaft;
+    const float reveal = battleProjectileReveal(20, battleWugongBodyLength(profile) * .5f);
+    CHECK(reveal == .5f);
+    const auto shadow = battleProjectileShadow(profile, {100, 100}, {2, 0}, reveal, 1, .5f);
+    REQUIRE(shadow);
+    CHECK(shadow->center.x == 90);
+    CHECK(shadow->along.x == 12);
+    CHECK(shadow->across.y == 7);
+    CHECK_FALSE(battleProjectileShadow(profile, {}, {1, 0}, 0, 1, 1));
+}
+
+TEST_CASE("Contact events and snapshots choose the same status cue", "[battle][vfx][swarm]")
+{
+    for (const auto kind : {BattleStatusKind::Poison, BattleStatusKind::Stun, BattleStatusKind::SwordGuard,
+             BattleStatusKind::BattleSpirit})
+    {
+        BattleStatusVfx::Pulses contact, snapshot;
+        BattleStatusVfxUnit after;
+        after.marks[size_t(kind)] = 1;
+        snapshot.transition({}, after, 1);
+        contact.contact({1, BattleContactChange::Kind::Applied, kind}, 1);
+        REQUIRE(contact.primary(1));
+        REQUIRE(snapshot.primary(1));
+        CHECK(contact.primary(1)->clip == snapshot.primary(1)->clip);
+        snapshot.transition(after, {}, 50);
+        if (kind == BattleStatusKind::Poison)
+        {
+            REQUIRE(snapshot.primary(50));
+            CHECK(snapshot.primary(50)->clip == BattleCommonVfx::StatusRemoved);
+        }
+    }
+    BattleStatusVfx::Pulses pulses;
+    pulses.contact({1, BattleContactChange::Kind::Protected}, 1);
+    REQUIRE(pulses.primary(1));
+    CHECK(pulses.primary(1)->clip == BattleCommonVfx::StatusGuard);
+    pulses.contact({1, BattleContactChange::Kind::Cleansed}, 2);
+    REQUIRE(pulses.primary(2));
+    CHECK(pulses.primary(2)->clip == BattleCommonVfx::CueCleanse);
+}
 
 namespace
 {

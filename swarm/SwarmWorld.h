@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Point.h"
+#include "BattleProjection.h"
 #include "SwarmAtlas.h"
 #include "SwarmEncounters.h"
 #include "SwarmGrid.h"
@@ -11,6 +11,7 @@
 
 namespace KysChess::Swarm
 {
+inline constexpr BattleProjection Projection{.yScale = .76f};
 inline float lengthSquared(Pointf p) { return p.x * p.x + p.y * p.y; }
 inline Pointf direction(Pointf p) { return p.normXYTo(1.f); }
 inline Pointf polar(float angle) { return {std::cos(angle), std::sin(angle)}; }
@@ -98,8 +99,8 @@ public:
     int extent() const { return extent_; }
     bool enclosed() const { return !stageMap(stage_).fieldRadius; }
     bool contains(Pointf position) const;
-    static Pointf tile(int x, int y) { return {36.f * (x - y), (18.f / .76f) * (x + y)}; }
-    static Point grid(Pointf world);
+    static Pointf tile(int x, int y) { return Projection.tile(x, y); }
+    static Point grid(Pointf world) { return Projection.grid(world.x, world.y); }
     const std::vector<Landmark>& sites() const { return sites_; }
     const std::vector<Room>& rooms() const { return rooms_; }
     const auto& camps() const { return camps_; }

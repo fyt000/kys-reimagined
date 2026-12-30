@@ -56,31 +56,25 @@ bool BattleSceneMapState::isBuilding(int x, int y)
     return buildingLayer_.data(x, y) > 0;
 }
 
+KysChess::BattleProjection BattleSceneMapState::projection() const
+{
+    return {.originCells = coordCount_, .halfWidth = Scene::TILE_W};
+}
+
 Pointf BattleSceneMapState::pos45To90(int x, int y) const
 {
-    Pointf p;
-    p.x = static_cast<float>(-y * Scene::TILE_W + x * Scene::TILE_W + coordCount_ * Scene::TILE_W);
-    p.y = static_cast<float>(y * Scene::TILE_W + x * Scene::TILE_W);
-    return p;
+    return projection().tile(x, y);
 }
 
 Point BattleSceneMapState::pos90To45(double x, double y) const
 {
-    x -= coordCount_ * Scene::TILE_W;
-    Point p;
-    p.x = static_cast<int>(std::round((x / Scene::TILE_W + y / Scene::TILE_W) / 2));
-    p.y = static_cast<int>(std::round((-x / Scene::TILE_W + y / Scene::TILE_W) / 2));
-    return p;
+    return projection().grid(x, y);
 }
 
-Point BattleSceneMapState::positionOnWholeEarth(int x, int y, int renderCenterX, int renderCenterY) const
+Point BattleSceneMapState::positionOnWholeEarth(int x, int y) const
 {
-    Point p;
-    p.x = -y * Scene::TILE_W + x * Scene::TILE_W + renderCenterX;
-    p.y = y * Scene::TILE_H + x * Scene::TILE_H + renderCenterY;
-    p.x += coordCount_ * Scene::TILE_W - renderCenterX;
-    p.y += 2 * Scene::TILE_H - renderCenterY;
-    return p;
+    const auto p = projection().screenTile(x, y);
+    return {int(p.x), int(p.y) + 2 * Scene::TILE_H};
 }
 
 TextureWarpper* BattleSceneMapState::resolveBiomeKitTexture(KysChess::BiomeKitSpriteRef ref)
@@ -104,7 +98,7 @@ TextureWarpper* BattleSceneMapState::resolveBiomeKitTexture(KysChess::BiomeKitSp
     return tex->getTexture() ? tex : nullptr;
 }
 
-void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY, bool extendedForPaper)
+void BattleSceneMapState::makeEarthTexture(bool extendedForPaper)
 {
     assert(coordCount_ > 0);
     assert(!biome_kit_plan_.cells.empty());
@@ -397,7 +391,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
         {
             groundTex = sourceTile.texture;
         }
-        const auto basePosition = positionOnWholeEarth(drawTile.ix, drawTile.iy, renderCenterX, renderCenterY);
+        const auto basePosition = positionOnWholeEarth(drawTile.ix, drawTile.iy);
         const int drawX = basePosition.x + baseEarthOffsetX;
         const int drawY = basePosition.y + baseEarthOffsetY;
         textureManager->renderTexture(groundTex, drawX, drawY, info);
@@ -420,22 +414,22 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     engine->resetRenderTarget();
 }
 
-bool BattleSceneMapState::ensurePaperEarthTexture(int renderCenterX, int renderCenterY)
+bool BattleSceneMapState::ensurePaperEarthTexture()
 {
     if (earth_extended_for_paper_ && Engine::getInstance()->getTexture("earth_base"))
     {
         return false;
     }
-    makeEarthTexture(renderCenterX, renderCenterY, true);
+    makeEarthTexture(true);
     return true;
 }
 
-bool BattleSceneMapState::ensureClassicEarthTexture(int renderCenterX, int renderCenterY)
+bool BattleSceneMapState::ensureClassicEarthTexture()
 {
     if (!earth_extended_for_paper_ && Engine::getInstance()->getTexture("earth_base"))
     {
         return false;
     }
-    makeEarthTexture(renderCenterX, renderCenterY, false);
+    makeEarthTexture(false);
     return true;
 }

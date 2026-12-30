@@ -507,6 +507,15 @@ public:
 
     struct CastShadowScratch
     {
+        struct Caster
+        {
+            BiomeKitSpriteRef ref;
+            Pointf grid;
+            float elevation;
+            float scale;
+        };
+        std::vector<Caster> casters;
+        std::vector<BiomeKitSpriteRef> outdoorWalls;
         struct BlockerRect { float x0{}, y0{}, x1{}, y1{}; };
         struct ShoulderSlab { double enter, exit, lo, hi; };
         std::vector<BlockerRect> nearbyBlockers;
@@ -527,7 +536,8 @@ public:
         BattleShadowLayout layout = BattleShadowLayout::ClassicIsometric,
         CastShadowScratch* scratch = nullptr);
     static void buildOutdoorShadows(std::span<const BattleOutdoorProp> props,
-        const BattleAtmosphereProfile& profile, std::vector<BattleCastShadow>& outShadows);
+        const BattleAtmosphereProfile& profile, std::vector<BattleCastShadow>& outShadows,
+        CastShadowScratch* scratch = nullptr);
 
     // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
     // When maskMode is true, emits pure black coverage alpha for non-stacking offscreen shadow-buffer compositing.

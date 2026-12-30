@@ -201,6 +201,19 @@ TEST_CASE("Sprite light culling includes a lit edge even when the anchor is far 
     const BattleFogLight light{{100, 100, 80}, 40, {255, 255, 255, 255}, 0, 1};
     fog.setLights(std::span(&light, 1));
     CHECK(fog.hasLightInBounds({130, 100, 0}, {280, 100, 90}));
+    for (const float side : {-1.f, 1.f})
+    {
+        const BattleFogOfWar::SpriteSurface surface{{205, 100, 20}, {side, 0}, -75, 75, -20, 70};
+        REQUIRE(fog.lightsSprite(surface));
+        BattleFogOfWar::ActorLightColumn column;
+        fog.prepareSpriteColumn(surface, 0, column);
+        CHECK(column.empty());
+        const auto base = fog.prepareSpriteColumn(surface, -75 * side, column);
+        CHECK(base.x == 130);
+        CHECK(column.sample(80).diffuse.r > 0);
+        CHECK(column.sample(80).scatter.r > 0);
+        CHECK(column.sample(0).diffuse.r == 0);
+    }
     CHECK_FALSE(fog.hasLightInBounds({130, 130, 0}, {280, 200, 90}));
     CHECK_FALSE(fog.hasLightInBounds({80, 80, 120}, {120, 120, 240}));
     CHECK_FALSE(fog.hasLightInBounds({80, 80, 0}, {120, 120, 90}, true));

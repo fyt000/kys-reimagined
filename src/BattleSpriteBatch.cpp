@@ -9,10 +9,10 @@
 namespace
 {
 template<int rows>
-void drawShadedWall(BattleSpriteBatch& batch, Texture* page, const std::array<SDL_Vertex, 4>& quad,
+void drawSpriteGrid(BattleSpriteBatch& batch, Texture* page, const std::array<SDL_Vertex, 4>& quad,
     const BattleWallShading& face)
 {
-    constexpr int cols = 6, stride = cols + 1;
+    constexpr int cols = BattleWallShading::Columns, stride = cols + 1;
     static constexpr auto indices = [] {
         std::array<int, cols * rows * 6> result{};
         BattleSceneRenderMath::writeGridIndices(cols, rows, result);
@@ -95,15 +95,16 @@ std::span<SDL_Vertex> BattleSpriteBatch::sprite(Texture* texture, Rect source, S
     const float v0 = source.y * invH, v1 = (source.y + source.h) * invH;
     if (flip) std::swap(u0, u1);
     const float left = bounds.x, top = bounds.y, right = left + bounds.w, bottom = top + bounds.h;
-    const bool flat = shading.contacts.empty() && shading.left == shading.right;
+    const bool flat = !shading.sampleLight && shading.contacts.empty() && shading.left == shading.right;
     const float shade = flat ? shading.left : 1.f;
     const SDL_FColor color{tint.r * shade / 255.f, tint.g * shade / 255.f, tint.b * shade / 255.f, tint.a / 255.f};
     const std::array<SDL_Vertex, 4> quad{{
         {{left, top}, color, {u0, v0}}, {{right, top}, color, {u1, v0}},
         {{right, bottom}, color, {u1, v1}}, {{left, bottom}, color, {u0, v1}},
     }};
-    if (!shading.contacts.empty()) drawShadedWall<10>(*this, texture, quad, shading);
-    else if (!flat) drawShadedWall<1>(*this, texture, quad, shading);
+    if (!shading.contacts.empty()) drawSpriteGrid<10>(*this, texture, quad, shading);
+    else if (shading.sampleLight) drawSpriteGrid<6>(*this, texture, quad, shading);
+    else if (!flat) drawSpriteGrid<1>(*this, texture, quad, shading);
     else
     {
         const int base = static_cast<int>(first);

@@ -1,4 +1,5 @@
 #include "BattleVfxRenderer.h"
+#include "BattleSpriteBatch.h"
 #include "BattleAtmosphere.h"
 #include "BattleSceneRenderCommon.h"
 #include "Engine.h"
@@ -30,9 +31,6 @@ void drawAdditiveTextureMesh(Texture* texture, std::span<const FPoint> destinati
     Engine::getInstance()->renderTextureMesh(texture, destination, source, colors, litIndices);
     SDL_SetTextureBlendMode(texture, previousBlend);
 }
-
-void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float clipAlpha, Pointf anchor, float scale,
-    float angle, float reveal, float alpha);
 
 void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& profile, BattleVfxPhase phase,
     int frame, int duration, Pointf anchor, float scale, float angle, float reveal, float alpha, bool piercing);
@@ -917,13 +915,8 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         minLocalZ = std::max(minLocalZ, top - float(bounds->y + bounds->h) * spriteScale - pad);
         maxLocalZ = std::min(maxLocalZ, top - float(bounds->y) * spriteScale + pad);
     }
-    const auto left = anchor + right * minLocalX;
-    const auto edge = anchor + right * maxLocalX;
-    const Pointf minimum{std::min(left.x, edge.x), std::min(left.y, edge.y),
-        std::min(left.z, edge.z) + minLocalZ};
-    const Pointf maximum{std::max(left.x, edge.x), std::max(left.y, edge.y),
-        std::max(left.z, edge.z) + maxLocalZ};
-    if (!lighting.hasLightInBounds(minimum, maximum)) return;
+    const BattleFogOfWar::SpriteSurface surface{anchor, right, minLocalX, maxLocalX, minLocalZ, maxLocalZ};
+    if (!lighting.lightsSprite(surface)) return;
     // Keep arms, sleeves, and weapons inside the lit mesh, skipping only fully transparent padding.
     actor_mesh_.build(
         {float(texture.w), float(texture.h)},
@@ -947,9 +940,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     bool anyBehind{};
     for (std::size_t column = 0; column < mesh.stride; ++column)
     {
-        const auto base = anchor + right * (mesh.local[column].x * spriteScale);
-        lighting.prepareActorLightColumn(base.x, base.y, base.z + mesh.local.back().z * spriteScale,
-            base.z + mesh.local.front().z * spriteScale, actor_light_column_);
+        const auto base = lighting.prepareSpriteColumn(surface, mesh.local[column].x * spriteScale, actor_light_column_);
         if (actor_light_column_.empty())
         {
             const Color dark{0, 0, 0, alpha};
@@ -1161,10 +1152,8 @@ void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const Battl
     }, alpha, BattleSceneRenderMath::PaperActorLightCellSize, beforeDraw, 1.0f, &camera);
 }
 
-namespace
-{
 void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float clipAlpha, Pointf anchor, float scale,
-    float angle, float reveal, float alpha)
+    float angle, float reveal, float alpha, BattleSpriteBatch* batch)
 {
     if (!texture || reveal <= 0 || alpha <= 0) return;
     texture->load();
@@ -1178,12 +1167,15 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float
     auto* engine = Engine::getInstance();
     if (!BattleSceneRenderMath::spriteIntersectsCanvas(mesh, engine->getUIWidth(), engine->getUIHeight())) return;
     constexpr std::array indices{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4};
-    std::array<Color, 6> colors;
+    auto* page = texture->getTexture();
+    std::array<SDL_Vertex, 6> vertices;
     const float opacityScale = 255 * std::clamp(alpha, 0.0f, 1.0f);
-    for (std::size_t i = 0; i < colors.size(); ++i)
-        colors[i] = {255, 255, 255, static_cast<uint8_t>(mesh.opacity[i] * opacityScale)};
-    engine->renderTextureMesh(texture->getTexture(), mesh.positions, mesh.source, colors, indices);
-}
+    const float u = 1.f / page->w, v = 1.f / page->h;
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+        vertices[i] = {mesh.positions[i], {1, 1, 1, uint8_t(mesh.opacity[i] * opacityScale) / 255.f},
+            {mesh.source[i].x * u, mesh.source[i].y * v}};
+    if (batch) batch->append(page, vertices, indices);
+    else engine->renderTexturedGeometry(page, vertices, indices);
 }
 
 TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame)
@@ -1314,11 +1306,7 @@ void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& p
         if (frame >= BattleMeleeStrikeFrames) return;
         duration = BattleMeleeStrikeFrames;
     }
-    if (clip.count <= 0 || duration <= 0) return;
-    const int localFrame = phase == BattleVfxPhase::Flight
-        ? (frame < 0 ? 0 : frame % clip.count)
-        : std::clamp(frame * clip.count / duration, 0, clip.count - 1);
-    const int index = clip.start + localFrame;
+    const int index = battleVfxFrame(clip, phase, float(frame), duration);
     if (index < 0 || index >= group.getTextureCount()) return;
     const float contactScale = piercing && phase == BattleVfxPhase::Impact && !profile.signature ? .72f : 1.0f;
     if (phase == BattleVfxPhase::Strike && profile.strikeSubject)

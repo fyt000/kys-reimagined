@@ -92,6 +92,8 @@ void registerBattleCommonVfxPackage(BattleCommonVfxPackage package);
 
 std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId);
 const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfxPhase phase);
+const BattleVfxClip& battleImpactClip(const BattleVfxProfile& profile, KysChess::Battle::BattleAttackForm form);
+int battleVfxFrame(const BattleVfxClip& clip, BattleVfxPhase phase, float frame, int duration);
 float battleWugongBodyLength(const BattleVfxProfile& profile);
 struct BattleStrikeView
 {

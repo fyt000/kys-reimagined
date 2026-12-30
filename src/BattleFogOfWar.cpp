@@ -278,6 +278,22 @@ Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevea
     return color;
 }
 
+bool BattleFogOfWar::lightsSprite(const SpriteSurface& surface) const
+{
+    const auto left = surface.anchor + surface.right * surface.minX;
+    const auto edge = surface.anchor + surface.right * surface.maxX;
+    return hasLightInBounds(
+        {std::min(left.x, edge.x), std::min(left.y, edge.y), std::min(left.z, edge.z) + surface.minZ},
+        {std::max(left.x, edge.x), std::max(left.y, edge.y), std::max(left.z, edge.z) + surface.maxZ});
+}
+
+Pointf BattleFogOfWar::prepareSpriteColumn(const SpriteSurface& surface, float x, ActorLightColumn& column) const
+{
+    const auto base = surface.anchor + surface.right * x;
+    prepareActorLightColumn(base.x, base.y, base.z + surface.minZ, base.z + surface.maxZ, column);
+    return base;
+}
+
 bool BattleFogOfWar::hasLightInBounds(Pointf minimum, Pointf maximum, bool ground) const
 {
     const bool hasAny = ground ? has_ground_lights_ : has_actor_lights_;

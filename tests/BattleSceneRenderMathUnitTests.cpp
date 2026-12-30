@@ -7,6 +7,30 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
+TEST_CASE("Classic and Swarm share projected tile steps and invert a panning camera", "[battle][scene_render_math][swarm]")
+{
+    const KysChess::BattleProjection chess{.originCells = 64};
+    for (const auto& view : {chess, KysChess::Swarm::Projection})
+    {
+        const Pointf center{640, 379};
+        const auto origin = view.tile(0, 0);
+        for (const auto& tile : {Point{-17, 23}, Point{0, 0}, Point{176, -144}, Point{1, 0}})
+        {
+            const auto world = view.tile(tile.x, tile.y);
+            const auto screen = view.screen(world, origin, center);
+            CHECK(screen.x == Catch::Approx(center.x + 36 * (tile.x - tile.y)));
+            CHECK(screen.y == Catch::Approx(center.y + 18 * (tile.x + tile.y)));
+            const auto camera = origin + Pointf{42.25f, -75.5f};
+            const auto back = view.world(view.screen(world, camera, center), camera, center);
+            CHECK(std::abs(back.x - world.x) < .002f);
+            CHECK(std::abs(back.y - world.y) < .002f);
+            const auto cell = view.grid(back.x, back.y);
+            CHECK(cell.x == tile.x);
+            CHECK(cell.y == tile.y);
+        }
+    }
+}
+
 TEST_CASE("Classic depth follows feet across crowd sizes, elevation and shared anchors", "[battle][scene_render_math]")
 {
     struct Sprite
@@ -72,6 +96,14 @@ TEST_CASE("Classic sprites keep atlas order and mirrored UVs across wall geometr
     CHECK(batch.indices[48] == 22);
     CHECK(batch.indices[408] == 99);
     CHECK(batch.indices.back() == 102);
+    const auto lit = batch.sprite(&page, frame, box, tint, true,
+        {.anchorX = 100, .left = .5f, .right = .5f, .sampleLight = true});
+    REQUIRE(lit.size() == 49);
+    CHECK(lit[24].position.x == 100);
+    CHECK(lit[24].position.y == 100);
+    CHECK(lit[24].tex_coord.x == .25f);
+    CHECK(lit[24].color.r == .5f);
+    CHECK(lit[24].color.a == Catch::Approx(.8f));
 }
 
 TEST_CASE("Classic Chess and Swarm share fog at wall joins on both diagonals", "[battle][scene_render_math][swarm][map]")

@@ -10,7 +10,7 @@
 #include <optional>
 #include <span>
 
-namespace KysChess::Battle { struct BattleRuntimeUnitRecord; }
+namespace KysChess::Battle { struct BattleRuntimeUnitRecord; struct BattleContactChange; }
 
 struct BattleFrost
 {
@@ -45,6 +45,9 @@ public:
     {
     public:
         void trigger(BattleCommonVfx clip, int frame);
+        void contact(const KysChess::Battle::BattleContactChange& change, int frame);
+        void transition(const BattleStatusVfxUnit& before, const BattleStatusVfxUnit& after, int frame);
+        void shieldChanged(int before, int after, int frame);
         void clearActive() { active_ = {}; }
         std::optional<BattleVfxSprite> primary(int frame) const;
         std::optional<BattleVfxSprite> healing(int frame) const;

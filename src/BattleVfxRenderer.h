@@ -18,6 +18,7 @@ struct BattleProjectileShadow;
 struct BattleAttackEffect;
 struct BattleFootworkPose;
 class Camera;
+class BattleSpriteBatch;
 
 class BattleSceneRenderCommon;
 class BattleSceneUnitStore;
@@ -88,6 +89,9 @@ private:
     std::pmr::vector<FPoint> destination_, source_;
     BattleVfxTextureScale scale_;
 };
+
+void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float clipAlpha, Pointf anchor, float scale,
+    float angle, float reveal, float alpha, BattleSpriteBatch* batch = nullptr);
 
 void drawBattleConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project,
     BattleVfxTextureScale textures = BattleVfxTextureScale::Native);

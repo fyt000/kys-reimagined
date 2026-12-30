@@ -1,4 +1,5 @@
 #include "BattlefieldData.h"
+#include "BattleProjection.h"
 #include "ChessBattleMapDefinition.h"
 
 #include "BiomeKit.h"
@@ -71,11 +72,7 @@ bool BattlefieldData::canWalk(int x, int y) const
 
 Pointf BattlefieldData::worldPosition(int x, int y) const
 {
-    return {
-        static_cast<float>((-y + x + CoordinateCount) * TileWidth),
-        static_cast<float>((y + x) * TileWidth),
-        0.0f,
-    };
+    return BattleProjection{.originCells = CoordinateCount, .halfWidth = TileWidth}.tile(x, y);
 }
 
 Point BattlefieldData::gridPosition(Pointf position) const

@@ -11,6 +11,27 @@
 using namespace KysChess;
 using namespace KysChess::Battle;
 
+TEST_CASE("Compact badges retain inspector quantities and protection budgets", "[battle_inspector][swarm]")
+{
+    BattleRuntimeUnitRecord actor;
+    actor.shield = 23;
+    actor.invincible = 12;
+    actor.status.controlShield = 7;
+    actor.status.statusShield = 9;
+    Test::seedStatusClock(actor.status, BattleStatusKind::Stun, 17, 21, 0);
+    std::vector<BattlePieceBadge> badges;
+    forEachBattleBadge(actor, [&](auto badge) { badges.push_back(badge); });
+    REQUIRE(badges.size() == 5);
+    CHECK(badges[0].amount == 23);
+    CHECK(badges[1].remainingFrames == 12);
+    CHECK(badges[2].durationBudgetFrames == 9);
+    CHECK(badges[3].durationBudgetFrames == 7);
+    CHECK(badges[4].icon == BattleEffectIcon::Stun);
+    CHECK(badges[4].negative);
+    CHECK(badges[4].amount == 0);
+    CHECK(badges[4].remainingFrames == 17);
+}
+
 TEST_CASE("Battle piece inspector reads live effects and keeps unit identity distinct", "[battle_inspector]")
 {
     BattleRuntimeState runtime;

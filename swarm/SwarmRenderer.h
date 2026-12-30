@@ -17,9 +17,10 @@
 namespace KysChess::Swarm
 {
 // Logical coordinates on the shared 1280 x 720 canvas. World distances remain circular in simulation.
+inline const Pointf ViewCenter{640, 379};
 inline Pointf project(Pointf position, Pointf camera)
 {
-    return {640.f + position.x - camera.x, 379.f + (position.y - camera.y) * .76f};
+    return Projection.screen(position, camera, ViewCenter);
 }
 
 class Renderer
@@ -124,7 +125,7 @@ private:
     void ellipse(Pointf center, float rx, float ry, Color edge, Color fill, int segments = 24);
     void ring(Pointf center, float radius, float width, Color color, float arc = 1.f);
     void image(const Sprite& sprite, std::span<const BattleSceneRenderMath::WallFade> fades);
-    void illuminate(const Sprite& sprite, int first);
+    void illuminate(const Sprite& sprite, std::span<SDL_Vertex> vertices, const BattleFogOfWar::SpriteSurface& surface);
     Pointf lightPoint(Pointf screen, float height = 0) const;
     void updateFog();
     void drawFog();
@@ -161,6 +162,8 @@ private:
     void drawMarkers();
     void enemyShots(const Combat& fight);
     void atmosphere(const Combat& fight);
-    void vfx(Art art, bool flight, Pointf position, float phase, float size, float angle);
+    float effectOpacity(Art art, Pointf position, bool flight) const;
+    void impact(const Effect& effect, Pointf position, float size);
+    void projectile(const Missile& shot, int frame, bool ground);
 };
 } // namespace KysChess::Swarm

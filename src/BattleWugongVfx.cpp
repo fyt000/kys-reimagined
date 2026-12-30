@@ -291,6 +291,23 @@ BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, Pointf screen
     return {clip.start + (view + clip.count) % clip.count, 0.f, clip.scale};
 }
 
+const BattleVfxClip& battleImpactClip(const BattleVfxProfile& profile, KysChess::Battle::BattleAttackForm form)
+{
+    using enum KysChess::Battle::BattleAttackForm;
+    if (form == Chain && profile.chainImpactFrames > 0 && profile.chainImpact) return *profile.chainImpact;
+    if (form == Melee && profile.meleeImpact) return *profile.meleeImpact;
+    return profile.impact;
+}
+
+int battleVfxFrame(const BattleVfxClip& clip, BattleVfxPhase phase, float frame, int duration)
+{
+    if (clip.count <= 0 || duration <= 0) return -1;
+    const int local = phase == BattleVfxPhase::Flight
+        ? std::max(0, int(frame)) % clip.count
+        : std::clamp(int(frame * clip.count / duration), 0, clip.count - 1);
+    return clip.start + local;
+}
+
 float battleWugongBodyLength(const BattleVfxProfile& profile)
 {
     return profile.bodyLength * profile.flight.scale.x;

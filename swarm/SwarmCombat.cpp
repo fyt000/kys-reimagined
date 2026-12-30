@@ -281,15 +281,22 @@ void Combat::rout(Enemy& enemy)
     immobilize(enemy, player, BattleStatusKind::Stun, ticks(.6f));
 }
 
-void Combat::show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to, float slope)
+void Combat::show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to, float slope,
+    Battle::BattleAttackForm contact)
 {
     if (effects.size() >= EffectLimit) return;
     // A burst can land several blades on the same spot in one step.
     // Keep the first contact there, including its light, until it has opened.
     if (kind == Visual::Impact)
         for (auto it = effects.rbegin(); it != effects.rend() && it->duration - it->life < 5; ++it)
-            if (it->kind == kind && it->art == art && lengthSquared(it->position - from) < 32 * 32) return;
-    effects.push_back({kind, from, to, art, radius, duration, duration, slope});
+            if (it->kind == kind && it->art == art && lengthSquared(it->position - from) < 32 * 32)
+            {
+                // A critical hit may already have queued this contact during strike().
+                if (it->life == it->duration && contact == Battle::BattleAttackForm::Melee) it->contact = contact;
+                return;
+            }
+    if (kind == Visual::Chain) contact = Battle::BattleAttackForm::Chain;
+    effects.push_back({kind, from, to, art, radius, duration, duration, slope, contact});
 }
 
 void Combat::restore(int amount)
@@ -323,7 +330,7 @@ void Combat::afterHealing(int before, int healed)
     hero.shield += gain;
     bloodShield_ += gain;
     bloodExpiry_ = frame + ticks(3);
-    if (gain) playerCue(BattleCommonVfx::StatusGuard);
+    player.cues.shieldChanged(hero.shield - gain, hero.shield, frame);
 }
 
 void Combat::medicine(int amount)
@@ -335,6 +342,14 @@ void Combat::medicine(int amount)
         playerCue(BattleCommonVfx::CueCleanse);
     }
     restore(amount);
+}
+
+void Combat::grantShield(int amount)
+{
+    auto& hero = *player.unit;
+    const int before = hero.shield;
+    shield(hero, BattleResource::Shield, amount);
+    player.cues.shieldChanged(before, hero.shield, frame);
 }
 
 void Combat::refreshDefenses()
@@ -354,11 +369,7 @@ void Combat::refreshDefenses()
     {
         tenacity_ = rank;
         nextShield_ = frame + ticks(6);
-        if (hero.shield < rank * 10)
-        {
-            shield(hero, BattleResource::Shield, rank * 10);
-            playerCue(BattleCommonVfx::StatusGuard);
-        }
+        if (hero.shield < rank * 10) grantShield(rank * 10);
     }
 }
 
@@ -455,10 +466,8 @@ bool Combat::wound(int damage, Counter source, BattleStatusKind affliction)
         {
             if (change.status == BattleStatusKind::Poison) record.gotPoisoned = true;
             if (change.status == BattleStatusKind::Bleed) record.gotBleed = true;
-            playerCue(BattleCommonVfx::StatusApplied);
         }
-        else if (change.kind == BattleContactChange::Kind::Protected)
-            playerCue(BattleCommonVfx::StatusGuard);
+        player.cues.contact(change, frame);
     }
     if (parry && !hero.status.has(BattleStatusKind::SwordGuard))
         playerCue(BattleCommonVfx::CueSword);
@@ -474,10 +483,10 @@ bool Combat::receiveWound(const Battle::BattleContactDamage& hit)
     auto& hero = *player.unit;
     const auto& damage = hit.result;
     bloodShield_ = std::max(0, bloodShield_ - damage.shieldAbsorbed);
+    player.cues.shieldChanged(hero.shield + damage.shieldAbsorbed, hero.shield, frame);
     if (damage.shieldAbsorbed && !hero.shield)
     {
         bellShield_ = 0;
-        playerCue(BattleCommonVfx::StatusBreak);
         feedback.shieldBreak = true;
         feedback.shake = std::max(feedback.shake, 4.5f);
         if (expedition.hero == Hero::Master) shieldBroke_ = true;
@@ -801,6 +810,15 @@ void Combat::advanceBodies()
     std::erase_if(bodies, [](const Fallen& body) { return body.grounded >= Fallen::Rest+Fallen::Fade; });
 }
 
+void Combat::contactCues(Enemy& target)
+{
+    for (const auto& change : battle.changes())
+    {
+        if (change.unitId == player.unit->id) player.cues.contact(change, frame);
+        if (target.strong() && change.unitId == target.unit->id) target.cues.contact(change, frame);
+    }
+}
+
 bool Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incoming, Battle::BattleContactCast cast,
     const std::optional<EffectSourceBinding>& emitter)
 {
@@ -850,6 +868,7 @@ bool Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
     const int beforeHeal = hero.vitals.hp;
     const auto hit = battle.hit(target, {.cast = cast, .power = std::max(1, int(damage * boost * stats.power)),
         .criticalChancePct = exposed ? 100 : stats.critical + 40*fury, .criticalMultiplierPct = critMult, .emitter = emitter});
+    contactCues(enemy);
     if (hero.vitals.hp > beforeHeal) afterHealing(beforeHeal, hero.vitals.hp - beforeHeal);
     const auto impact = lengthSquared(incoming) > .001f ? incoming : enemy.position - player.position;
     receive(enemy, art, hit, impact);
@@ -874,10 +893,6 @@ bool Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
         if (art == Art::Bell || art == Art::Sun)
             immobilize(enemy, player, BattleStatusKind::Ice, ticks(art == Art::Bell ? .5f : 1.f));
     }
-    if (enemy.strong() && std::ranges::any_of(battle.changes(), [&](const auto& change) {
-            return change.unitId == target.id && change.kind == BattleContactChange::Kind::Applied;
-        }))
-        enemy.cues.trigger(BattleCommonVfx::StatusApplied, frame);
     if (push && !enemy.charging)
         enemy.momentum += direction(impact) * (push * (enemy.strong() ? .15f : 1.f));
     if (!secondary_ && art != Art::Count && hit.result.finalHpDamage > 0)
@@ -900,11 +915,8 @@ void Combat::receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& h
 {
     const auto& damage = hit.result;
     auto& target = *enemy.unit;
-    if (damage.shieldAbsorbed && !target.shield)
-    {
-        enemy.cues.trigger(BattleCommonVfx::StatusBreak, frame);
-        feedback.shieldBreak = true;
-    }
+    enemy.cues.shieldChanged(target.shield + damage.shieldAbsorbed, target.shield, frame);
+    if (damage.shieldAbsorbed && !target.shield) feedback.shieldBreak = true;
     if (!damage.finalHpDamage) return;
     if (hit.criticalMultiplier > 0)
     {
@@ -964,7 +976,10 @@ void Combat::beginStep()
 {
     feedback = {};
     refreshDefenses();
+    // Expiry has no contact event. Compare the hero's marks across the status tick only.
+    const auto before = snapshotBattleStatusVfx(*player.unit);
     const auto hits = battle.advance();
+    if (player.unit->alive) player.cues.transition(before, snapshotBattleStatusVfx(*player.unit), frame);
     if (hits.empty()) return;
     // The crowd is compacted after drops. Rebuild the ID lookup only on frames
     // with periodic damage, before any retaliation can enqueue fresh contacts.
@@ -1303,11 +1318,7 @@ void Combat::castBlade(Pointf from, Pointf aim, float range, const Cast& cast)
     {
         auto& hero = *player.unit;
         const int cap = 24 + build.rank(art) * 4;
-        if (hero.shield < cap)
-        {
-            shield(hero, BattleResource::Shield, std::min(cap, hero.shield + bleedHits * 2));
-            playerCue(BattleCommonVfx::StatusGuard);
-        }
+        if (hero.shield < cap) grantShield(std::min(cap, hero.shield + bleedHits * 2));
         feedback.combo = true;
     }
     if (form == Form::Hidden)
@@ -1947,7 +1958,7 @@ void Combat::advanceForms()
                 deflected_ = stopped = true;
                 nextBellShield_ = frame + BellRevolution;
                 auto& hero = *player.unit;
-                shield(hero, BattleResource::Shield, std::min(36, hero.shield + 6));
+                grantShield(std::min(36, hero.shield + 6));
                 show(Visual::Impact, shot.position, Art::Bell, 34, 10);
                 break;
             }
@@ -2090,7 +2101,7 @@ void Combat::castBlood(Pointf aim, float range, const Cast& cast)
         if (bledHit)
         {
             const int cap = 20 + build.rank(art) * 4;
-            if (hero.shield < cap) shield(hero, BattleResource::Shield, std::min(cap, hero.shield + 4));
+            if (hero.shield < cap) grantShield(std::min(cap, hero.shield + 4));
         }
         feedback.combo = true;
     }
@@ -2157,17 +2168,7 @@ void Combat::cast(Art art, Enemy& target, float range)
     if (!hero.actionPlan) hero.actionPlan.emplace();
     hero.actionPlan->normalSkill.magicType = catalog.move(art).MagicType;
     const auto origin = battle.cast(hero, catalog.move(art).ID, target.unit->id);
-    for (const auto& change : battle.changes())
-    {
-        if (change.unitId != hero.id) continue;
-        if (change.kind == BattleContactChange::Kind::Protected)
-            playerCue(BattleCommonVfx::StatusGuard);
-        else if (change.kind == BattleContactChange::Kind::Cleansed)
-            playerCue(BattleCommonVfx::CueCleanse);
-        else
-            playerCue(change.status == BattleStatusKind::SwordGuard ? BattleCommonVfx::CueSword
-                                                                    : BattleCommonVfx::CuePositive);
-    }
+    contactCues(target);
     const Pointf from = player.position;
     const bool directional = art == Art::Fist || art == Art::Swords || art == Art::Meridians || art == Art::Frost
                              || (art == Art::Flames && first) || art == Art::Dragon || art == Art::Sun
@@ -2267,7 +2268,7 @@ void Combat::cast(Art art, Enemy& target, float range)
                                                enemy.position, slope))
                 {
                     strike(enemy, art, damage, push, aim, origin);
-                    show(Visual::Impact, enemy.position, art, 30, 10);
+                    show(Visual::Impact, enemy.position, art, 30, 10, {}, 0, Battle::BattleAttackForm::Melee);
                 }
             });
         }
@@ -2385,15 +2386,11 @@ void Combat::cast(Art art, Enemy& target, float range)
             if (first)
             {
                 const int surplus = std::max(0, health + amount - stats.life);
-                shield(hero, BattleResource::Shield, std::min(percentOf(stats.life, Balance::StarsShieldCap), hero.shield + surplus));
+                grantShield(std::min(percentOf(stats.life, Balance::StarsShieldCap), hero.shield + surplus));
                 if (ultimate && hero.shield) pulse(from, range, art, damage, -7, origin);
             }
         }
-        if (build.harmonious(art) && hits >= 6 && hero.shield < 8)
-        {
-            shield(hero, BattleResource::Shield, 8);
-            playerCue(BattleCommonVfx::StatusGuard);
-        }
+        if (build.harmonious(art) && hits >= 6 && hero.shield < 8) grantShield(8);
         break;
     }
     case Art::Flames: castFlames(aim, origin); break;
@@ -2595,6 +2592,7 @@ void Combat::updateMissiles()
                     shot.velocity *= std::min(shot.maxSpeed, speed + shot.accel) / speed;
             }
         }
+        shot.distanceBeforeStep += (shot.position - shot.previous).norm();
         shot.previous = shot.position;
         shot.position += shot.velocity;
         if (shot.art == Art::Count)
@@ -3223,11 +3221,7 @@ void Combat::heroPassive()
         if (frame >= heroCooldown_)
         {
             heroCooldown_ = frame + ticks(6);
-            if (player.unit->shield < 18)
-            {
-                shield(*player.unit, BattleResource::Shield, 18);
-                playerCue(BattleCommonVfx::StatusGuard);
-            }
+            if (player.unit->shield < 18) grantShield(18);
         }
         break;
     case Hero::Monk:

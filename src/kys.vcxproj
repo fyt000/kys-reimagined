@@ -93,6 +93,7 @@
     <ClInclude Include="BattleSceneMapState.h" />
     <ClInclude Include="BattleScenePauseControl.h" />
     <ClInclude Include="BattlePlaybackPacing.h" />
+    <ClInclude Include="BattleProjection.h" />
     <ClInclude Include="BattleSceneRenderMath.h" />
     <ClInclude Include="FighterCalibration.h" />
     <ClInclude Include="FighterDocument.h" />

@@ -54,7 +54,7 @@ void BattleAtmosphereRenderer::updateOutdoorShadows(
 {
     assert(!shadow_key_ && !profile_.indoorFill);
     outdoor_origin_ = origin;
-    KysChess::BattleAtmosphere::buildOutdoorShadows(props, profile_, cast_shadows_);
+    KysChess::BattleAtmosphere::buildOutdoorShadows(props, profile_, cast_shadows_, &cast_shadow_scratch_);
     mask_shadow_quads_valid_ = false;
     shade_.rebuild(cast_shadows_, profile_);
 }

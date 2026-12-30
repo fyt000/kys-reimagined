@@ -164,6 +164,7 @@ struct Missile
     int hits{};
     Battle::BattleContactCast cast;
     Pointf previous = position;
+    float distanceBeforeStep{};
     float accel{};
     float maxSpeed{};
     float curve{};
@@ -213,6 +214,7 @@ struct Effect
     int duration{};
     int life{};
     float slope{};
+    Battle::BattleAttackForm contact{};
 };
 
 struct Pickup
@@ -401,7 +403,8 @@ public:
     Pointf stone(int i) const { return board_[i]; }
     std::string formMeter(Art art) const;
     float sunCharge() const;
-    void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {}, float slope = 0);
+    void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {}, float slope = 0,
+        Battle::BattleAttackForm contact = Battle::BattleAttackForm::Ranged);
     void playerCue(BattleCommonVfx cue) { player.cues.trigger(cue, frame); }
 
 protected:
@@ -410,6 +413,8 @@ protected:
 
 private:
     void refreshDefenses();
+    void grantShield(int amount);
+    void contactCues(Enemy& target);
     void receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& hit, Pointf impact);
     bool receiveWound(const Battle::BattleContactDamage& hit);
     void retaliate();

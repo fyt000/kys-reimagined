@@ -996,54 +996,30 @@ BattleCastShadow propShadow(const BattleAtmosphereProfile& profile, float x, flo
         .canopy = tree, .light = light, .propScale = scale,
     };
 }
-}
 
-void BattleAtmosphere::buildOutdoorShadows(std::span<const BattleOutdoorProp> props,
-    const BattleAtmosphereProfile& profile, std::vector<BattleCastShadow>& outShadows)
-{
-    outShadows.clear();
-    const auto treeRay = profile.sun.gridShadow(kCanopyHeight);
-    const auto propRay = profile.sun.gridShadow(kPropShadowHeight);
-    for (const auto& prop : props)
-    {
-        const auto kind = classifyShadowCaster(prop.ref);
-        if (kind != ShadowCasterKind::Tree && kind != ShadowCasterKind::Prop) continue;
-        const bool tree = kind == ShadowCasterKind::Tree;
-        const auto light = tree && profile.sunShaftAlpha && filtersSunlight(prop.ref)
-            ? StageLight::Canopy : fixtureLight(prop.ref);
-        const float gx = (2 * prop.foot.y + prop.foot.x) / (2 * kTileWF) - kGridF * .5f;
-        const float gy = (2 * prop.foot.y - prop.foot.x) / (2 * kTileWF) + kGridF * .5f;
-        outShadows.push_back(propShadow(profile, gx, gy, tree ? treeRay : propRay, 0, tree, light, prop.scale));
-    }
-}
+using CastShadowScratch = BattleAtmosphere::CastShadowScratch;
 
-void BattleAtmosphere::buildCastShadows(
-    const BiomeKitScenePlan& plan,
-    const BattleAtmosphereProfile& profile,
-    Point cameraCell,
-    int viewWidthRegion,
-    int viewSumRegion,
-    std::vector<BattleCastShadow>& outShadows,
-    std::span<const std::int16_t> buildingHeights,
-    int heightPixelScale,
-    BattleShadowLayout layout,
-    CastShadowScratch* scratch)
+void buildShadows(const BiomeKitScenePlan* plan, const BattleAtmosphereProfile& profile,
+    BattleShadowLayout layout, CastShadowScratch& activeScratch, std::vector<BattleCastShadow>& outShadows)
 {
+    auto refAt = [&](int x, int y) {
+        return plan ? plan->at(x, y).foregroundPrimary : activeScratch.outdoorWalls[y * kGrid + x];
+    };
     outShadows.clear();
     auto inBounds = [](int x, int y) { return x >= 0 && x < kGrid && y >= 0 && y < kGrid; };
     auto isBlockedNeighbor = [&](int x, int y) {
-        return inBounds(x, y) && isWallOrSolidRock(plan.at(x, y).foregroundPrimary);
+        return inBounds(x, y) && isWallOrSolidRock(refAt(x, y));
     };
     auto isCaveRockAt = [&](int x, int y) {
         if (!inBounds(x, y)) return false;
-        const auto ref = plan.at(x, y).foregroundPrimary;
+        const auto ref = refAt(x, y);
         return ref.pack == BiomeKitPack::MountainCave
             && ref.spriteId >= CaveKitSprite::kCaveCapBase
             && ref.spriteId < CaveKitSprite::kCaveCliffBase + 16;
     };
     auto isRegularTallWallAt = [&](int x, int y) {
         if (!inBounds(x, y)) return false;
-        const auto ref = plan.at(x, y).foregroundPrimary;
+        const auto ref = refAt(x, y);
         return ref.pack != BiomeKitPack::MountainCave
             && classifyShadowCaster(ref) == ShadowCasterKind::TallWall;
     };
@@ -1063,12 +1039,11 @@ void BattleAtmosphere::buildCastShadows(
     // Exact Minkowski slab test: returns the maximum uniform fraction s in [0..1] such that sweeping
     // axis-aligned segment [segX0..segX1] x [segY0..segY1] by t * (dx, dy) for t in [0..s] stays strictly
     // outside the open interior of every tall blocker rectangle in the reachable neighborhood.
-    CastShadowScratch localScratch;
-    auto& activeScratch = scratch ? *scratch : localScratch;
     auto& nearbyBlockers = activeScratch.nearbyBlockers;
     if (nearbyBlockers.capacity() < 24) nearbyBlockers.reserve(24);
-    auto collectNearbyBlockers = [&](int originX, int originY, SDL_FPoint ray) {
+    auto collectNearbyBlockers = [&](int originX, int originY, SDL_FPoint ray, bool wall) {
         nearbyBlockers.clear();
+        if (!plan && activeScratch.outdoorWalls.empty()) return;
         // A cell footprint can reach one tile past its origin (Paper walls).
         const int minX = originX - 1 + static_cast<int>(std::floor(std::min(0.0f, ray.x)));
         const int maxX = originX + 1 + static_cast<int>(std::ceil(std::max(0.0f, ray.x)));
@@ -1078,7 +1053,7 @@ void BattleAtmosphere::buildCastShadows(
         {
             for (int cx = minX; cx <= maxX; ++cx)
             {
-                if (cx == originX && cy == originY) continue;
+                if (wall && cx == originX && cy == originY) continue;
                 if (!isCaveRockAt(cx, cy) && !isRegularTallWallAt(cx, cy)) continue;
                 const auto [h, v] = wallFootprint(cx, cy, true);
                 nearbyBlockers.push_back(h);
@@ -1271,22 +1246,196 @@ void BattleAtmosphere::buildCastShadows(
             .uniformBaseAlpha = true,
         });
     };
-    const bool hasHeights = buildingHeights.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount)
-        && heightPixelScale > 0;
-
     // The kits' 230–280 px trees carry most foliage in the upper two thirds.
     // Project the crown rather than the trunk, stretching its proxy in low sunlight.
     const auto treeOffset = profile.sun.gridShadow(kCanopyHeight);
     const auto propOffset = profile.sun.gridShadow(kPropShadowHeight);
     const auto tallRay = profile.sun.gridShadow(96.0f);
     const auto lowRay = profile.sun.gridShadow(53.0f);
+    for (const auto& [ref, grid, elevPx, scale] : activeScratch.casters)
+    {
+        const auto kind = classifyShadowCaster(ref);
+        const float gx = grid.x, gy = grid.y;
+        const int x = int(std::round(gx)), y = int(std::round(gy));
+        if (kind == ShadowCasterKind::Tree)
+        {
+            StageLight light{};
+            if (profile.sunShaftAlpha && filtersSunlight(ref))
+            {
+                // Reuse the shadow sweep so an opening in the crown can't light a room behind a wall.
+                const SDL_FPoint ray{treeOffset.x * scale, treeOffset.y * scale};
+                collectNearbyBlockers(x, y, ray, false);
+                if (slabScaleAgainstBlockers(gx - .4f, gy - .4f, gx + .4f, gy + .4f, ray.x, ray.y) == 1.f)
+                    light = StageLight::Canopy;
+            }
+            outShadows.push_back(propShadow(profile, gx, gy, treeOffset, elevPx, true, light, scale));
+        }
+        else if (kind == ShadowCasterKind::Prop)
+        {
+            const auto light = BattleAtmosphere::fixtureLight(ref);
+            const float center = layout == BattleShadowLayout::Paper25D && light != StageLight::None ? .5f : 0.f;
+            outShadows.push_back(propShadow(profile, gx + center, gy + center, propOffset, elevPx, false, light, scale));
+        }
+        else if (kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall)
+        {
+            const bool tall = kind == ShadowCasterKind::TallWall;
+            const auto* cell = plan ? &plan->at(x, y) : nullptr;
+            const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(cell);
+            const bool rail = layout == BattleShadowLayout::Paper25D && cell->paperRail.valid();
+            const auto ray = rail ? profile.sun.gridShadow(RiversideKitSprite::kPaperRailHeight)
+                : layout == BattleShadowLayout::Paper25D && wallHeight > 0
+                    ? profile.sun.gridShadow(wallHeight) : (tall ? tallRay : lowRay);
+            const int sx = ray.x < 0 ? -1 : 1;
+            const int sy = ray.y < 0 ? -1 : 1;
+            const auto [h, v] = wallFootprint(x, y, tall);
+            const bool cross = layout == BattleShadowLayout::ClassicIsometric && !isCaveRockAt(x, y);
+            const auto alphaX = tall ? profile.tallWallShadowAlpha : profile.lowWallShadowAlpha;
+            const auto alphaY = static_cast<std::uint8_t>(std::lround(alphaX * 0.92f));
+            const float faceX = sx > 0 ? v.x1 : v.x0;
+            const float faceY = sy > 0 ? h.y1 : h.y0;
+            const float yStart = sy > 0 ? v.y1 : v.y0, yEnd = sy > 0 ? v.y0 : v.y1;
+            const float xStart = sx > 0 ? h.x0 : h.x1, xEnd = sx > 0 ? h.x1 : h.x0;
+            struct Edge { SDL_FPoint a, b; std::uint8_t alpha; };
+            boost::container::static_vector<Edge, 8> edges;
+            auto addFace = [&](bool vertical, float face, float start, float end) {
+                auto segment = [&](float a, float b) {
+                    if (a == b) return;
+                    edges.push_back(vertical ? Edge{ {face, a}, {face, b}, alphaX }
+                                              : Edge{ {a, face}, {b, face}, alphaY });
+                };
+                if (start == end) return;
+                const int nx = x + (vertical ? sx : 0), ny = y + (vertical ? 0 : sy);
+                if (face == (vertical ? xEnd : yStart) && isBlockedNeighbor(nx, ny))
+                {
+                    // Remove only the interval touching the neighbor. A narrower post can
+                    // leave part of the end of an arm exposed.
+                    const bool neighborTall = classifyShadowCaster(refAt(nx, ny)) != ShadowCasterKind::LowWall;
+                    const auto [nh, nv] = wallFootprint(nx, ny, neighborTall);
+                    const auto& bar = vertical ? nh : nv;
+                    const float nearFace = vertical ? (sx > 0 ? bar.x0 : bar.x1) : (sy > 0 ? bar.y0 : bar.y1);
+                    if (face == nearFace)
+                    {
+                        const float lo = std::min(start, end), hi = std::max(start, end);
+                        const float cutLo = std::clamp(vertical ? bar.y0 : bar.x0, lo, hi);
+                        const float cutHi = std::clamp(vertical ? bar.y1 : bar.x1, lo, hi);
+                        segment(start, start < end ? cutLo : cutHi);
+                        segment(start < end ? cutHi : cutLo, end);
+                        return;
+                    }
+                }
+                segment(start, end);
+            };
+            // The open Paper railing spans the tile center, not the edge of a solid block.
+            if (rail && ray.y != 0)
+            {
+                const int mask = cell->paperRail.spriteId - RiversideKitSprite::kPaperRailBase;
+                const float left = gx - (mask & 8 ? 0.5f : 0.1f);
+                const float right = gx + (mask & 2 ? 0.5f : 0.1f);
+                edges.push_back({ {left, gy}, {right, gy}, profile.lowWallShadowAlpha });
+            }
+            // Trace the downstream boundary of the union of the two rectangular bars.
+            if (!rail && ray.x != 0)
+            {
+                if (xEnd == faceX)
+                    addFace(true, faceX, yStart, yEnd);
+                else
+                {
+                    addFace(true, faceX, yStart, faceY);
+                    addFace(true, xEnd, faceY, sy > 0 ? h.y0 : h.y1);
+                    addFace(true, faceX, sy > 0 ? h.y0 : h.y1, yEnd);
+                }
+            }
+            if (!rail && ray.y != 0)
+            {
+                if (yStart == faceY)
+                    addFace(false, faceY, xStart, xEnd);
+                else
+                {
+                    addFace(false, faceY, xStart, sx > 0 ? v.x0 : v.x1);
+                    addFace(false, yStart, sx > 0 ? v.x0 : v.x1, faceX);
+                    addFace(false, faceY, faceX, xEnd);
+                }
+            }
+            if (edges.empty()) continue;
+            collectNearbyBlockers(x, y, ray, true);
+            if (cross)
+            {
+                nearbyBlockers.push_back(h);
+                nearbyBlockers.push_back(v);
+            }
+            // Clip each slice, then reconcile the tips of edges sharing a corner.
+            std::array<std::array<float, kSlices>, 8> scales{};
+            for (std::size_t i = 0; i < edges.size(); ++i)
+            {
+                const auto& [a, b, alpha] = edges[i];
+                for (int k = 0; k < kSlices; ++k)
+                {
+                    const float u = static_cast<float>(k) / kSlices;
+                    const float uEnd = static_cast<float>(k + 1) / kSlices;
+                    scales[i][k] = slabScaleAgainstBlockers(std::lerp(a.x, b.x, u), std::lerp(a.y, b.y, u),
+                        std::lerp(a.x, b.x, uEnd), std::lerp(a.y, b.y, uEnd), ray.x, ray.y);
+                }
+                for (std::size_t j = 0; j < i; ++j)
+                {
+                    auto share = [](SDL_FPoint p, SDL_FPoint q, float& first, float& second) {
+                        if (p.x == q.x && p.y == q.y) first = second = std::min(first, second);
+                    };
+                    share(a, edges[j].b, scales[i].front(), scales[j].back());
+                    share(b, edges[j].a, scales[i].back(), scales[j].front());
+                }
+            }
+            for (std::size_t i = 0; i < edges.size(); ++i)
+            {
+                const auto& [a, b, alpha] = edges[i];
+                if (cross)
+                {
+                    const float dx = a.x == b.x ? faceX - gx : 0.0f;
+                    const float dy = a.y == b.y ? faceY - gy : 0.0f;
+                    emitWallBaseTuck(a.x - dx, a.y - dy, b.x - dx, b.y - dy, dx, dy, elevPx, alpha);
+                }
+                const bool recessed = a.x == b.x ? a.x != xEnd : a.y != yStart;
+                if (cross && recessed && ray.x != 0 && ray.y != 0)
+                {
+                    emitShoulder(a, b, ray, elevPx, alpha);
+                    continue;
+                }
+                // A straight N-S lattice or clerestory overlooking the carpet admits
+                // light along the same unobstructed sweep as its supporting wall.
+                const auto window = plan && profile.indoorFill && profile.preset != BattleAtmospherePreset::TreasureCavern
+                    && a.x == b.x && std::abs(a.y - b.y) == 1.f && ray.x > 0
+                    ? windowOverCarpet(*plan, x, y) : StageLight::None;
+                emitClippedWallStrip(a.x, a.y, b.x, b.y, ray.x, ray.y, elevPx, alpha, scales[i], window);
+            }
+        }
+    }
+}
+}
+
+void BattleAtmosphere::buildCastShadows(
+    const BiomeKitScenePlan& plan,
+    const BattleAtmosphereProfile& profile,
+    Point cameraCell,
+    int viewWidthRegion,
+    int viewSumRegion,
+    std::vector<BattleCastShadow>& outShadows,
+    std::span<const std::int16_t> buildingHeights,
+    int heightPixelScale,
+    BattleShadowLayout layout,
+    CastShadowScratch* scratch)
+{
+    CastShadowScratch local;
+    auto& work = scratch ? *scratch : local;
+    work.casters.clear();
+    const bool hasHeights = buildingHeights.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount)
+        && heightPixelScale > 0;
+
     for (int sum = -viewSumRegion - 4; sum <= viewSumRegion + 16; ++sum)
     {
         for (int i = -viewWidthRegion - 2; i <= viewWidthRegion + 2; ++i)
         {
             const int x = cameraCell.x + i + (sum / 2);
             const int y = cameraCell.y - i + (sum - sum / 2);
-            if (!inBounds(x, y))
+            if (x < 0 || x >= kGrid || y < 0 || y >= kGrid)
             {
                 continue;
             }
@@ -1312,154 +1461,63 @@ void BattleAtmosphere::buildCastShadows(
                 }
             }
 
-            if (kind == ShadowCasterKind::Tree)
-            {
-                StageLight light{};
-                if (profile.sunShaftAlpha && filtersSunlight(cell.foregroundPrimary))
-                {
-                    // Reuse the shadow sweep so an opening in the crown can't light a room behind a wall.
-                    collectNearbyBlockers(x, y, treeOffset);
-                    if (slabScaleAgainstBlockers(gx - .4f, gy - .4f, gx + .4f, gy + .4f, treeOffset.x, treeOffset.y) == 1.f)
-                        light = StageLight::Canopy;
-                }
-                outShadows.push_back(propShadow(profile, gx, gy, treeOffset, elevPx, true, light));
-            }
-            else if (kind == ShadowCasterKind::Prop)
-            {
-                const auto light = fixtureLight(cell.foregroundPrimary);
-                const float center = layout == BattleShadowLayout::Paper25D && light != StageLight::None ? .5f : 0.f;
-                outShadows.push_back(propShadow(profile, gx + center, gy + center, propOffset, elevPx, false, light));
-            }
-            else if (kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall)
-            {
-                const bool tall = kind == ShadowCasterKind::TallWall;
-                const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(&cell);
-                const bool rail = layout == BattleShadowLayout::Paper25D && cell.paperRail.valid();
-                const auto ray = rail ? profile.sun.gridShadow(RiversideKitSprite::kPaperRailHeight)
-                    : layout == BattleShadowLayout::Paper25D && wallHeight > 0
-                        ? profile.sun.gridShadow(wallHeight) : (tall ? tallRay : lowRay);
-                const int sx = ray.x < 0 ? -1 : 1;
-                const int sy = ray.y < 0 ? -1 : 1;
-                const auto [h, v] = wallFootprint(x, y, tall);
-                const bool cross = layout == BattleShadowLayout::ClassicIsometric && !isCaveRockAt(x, y);
-                const auto alphaX = tall ? profile.tallWallShadowAlpha : profile.lowWallShadowAlpha;
-                const auto alphaY = static_cast<std::uint8_t>(std::lround(alphaX * 0.92f));
-                const float faceX = sx > 0 ? v.x1 : v.x0;
-                const float faceY = sy > 0 ? h.y1 : h.y0;
-                const float yStart = sy > 0 ? v.y1 : v.y0, yEnd = sy > 0 ? v.y0 : v.y1;
-                const float xStart = sx > 0 ? h.x0 : h.x1, xEnd = sx > 0 ? h.x1 : h.x0;
-                struct Edge { SDL_FPoint a, b; std::uint8_t alpha; };
-                boost::container::static_vector<Edge, 8> edges;
-                auto addFace = [&](bool vertical, float face, float start, float end) {
-                    auto segment = [&](float a, float b) {
-                        if (a == b) return;
-                        edges.push_back(vertical ? Edge{ {face, a}, {face, b}, alphaX }
-                                                  : Edge{ {a, face}, {b, face}, alphaY });
-                    };
-                    if (start == end) return;
-                    const int nx = x + (vertical ? sx : 0), ny = y + (vertical ? 0 : sy);
-                    if (face == (vertical ? xEnd : yStart) && isBlockedNeighbor(nx, ny))
-                    {
-                        // Remove only the interval touching the neighbor. A narrower post can
-                        // leave part of the end of an arm exposed.
-                        const bool neighborTall = classifyShadowCaster(plan.at(nx, ny).foregroundPrimary) != ShadowCasterKind::LowWall;
-                        const auto [nh, nv] = wallFootprint(nx, ny, neighborTall);
-                        const auto& bar = vertical ? nh : nv;
-                        const float nearFace = vertical ? (sx > 0 ? bar.x0 : bar.x1) : (sy > 0 ? bar.y0 : bar.y1);
-                        if (face == nearFace)
-                        {
-                            const float lo = std::min(start, end), hi = std::max(start, end);
-                            const float cutLo = std::clamp(vertical ? bar.y0 : bar.x0, lo, hi);
-                            const float cutHi = std::clamp(vertical ? bar.y1 : bar.x1, lo, hi);
-                            segment(start, start < end ? cutLo : cutHi);
-                            segment(start < end ? cutHi : cutLo, end);
-                            return;
-                        }
-                    }
-                    segment(start, end);
-                };
-                // The open Paper railing spans the tile center, not the edge of a solid block.
-                if (rail && ray.y != 0)
-                {
-                    const int mask = cell.paperRail.spriteId - RiversideKitSprite::kPaperRailBase;
-                    const float left = gx - (mask & 8 ? 0.5f : 0.1f);
-                    const float right = gx + (mask & 2 ? 0.5f : 0.1f);
-                    edges.push_back({ {left, gy}, {right, gy}, profile.lowWallShadowAlpha });
-                }
-                // Trace the downstream boundary of the union of the two rectangular bars.
-                if (!rail && ray.x != 0)
-                {
-                    if (xEnd == faceX)
-                        addFace(true, faceX, yStart, yEnd);
-                    else
-                    {
-                        addFace(true, faceX, yStart, faceY);
-                        addFace(true, xEnd, faceY, sy > 0 ? h.y0 : h.y1);
-                        addFace(true, faceX, sy > 0 ? h.y0 : h.y1, yEnd);
-                    }
-                }
-                if (!rail && ray.y != 0)
-                {
-                    if (yStart == faceY)
-                        addFace(false, faceY, xStart, xEnd);
-                    else
-                    {
-                        addFace(false, faceY, xStart, sx > 0 ? v.x0 : v.x1);
-                        addFace(false, yStart, sx > 0 ? v.x0 : v.x1, faceX);
-                        addFace(false, faceY, faceX, xEnd);
-                    }
-                }
-                if (edges.empty()) continue;
-                collectNearbyBlockers(x, y, ray);
-                if (cross)
-                {
-                    nearbyBlockers.push_back(h);
-                    nearbyBlockers.push_back(v);
-                }
-                // Clip each slice, then reconcile the tips of edges sharing a corner.
-                std::array<std::array<float, kSlices>, 8> scales{};
-                for (std::size_t i = 0; i < edges.size(); ++i)
-                {
-                    const auto& [a, b, alpha] = edges[i];
-                    for (int k = 0; k < kSlices; ++k)
-                    {
-                        const float u = static_cast<float>(k) / kSlices;
-                        const float uEnd = static_cast<float>(k + 1) / kSlices;
-                        scales[i][k] = slabScaleAgainstBlockers(std::lerp(a.x, b.x, u), std::lerp(a.y, b.y, u),
-                            std::lerp(a.x, b.x, uEnd), std::lerp(a.y, b.y, uEnd), ray.x, ray.y);
-                    }
-                    for (std::size_t j = 0; j < i; ++j)
-                    {
-                        auto share = [](SDL_FPoint p, SDL_FPoint q, float& first, float& second) {
-                            if (p.x == q.x && p.y == q.y) first = second = std::min(first, second);
-                        };
-                        share(a, edges[j].b, scales[i].front(), scales[j].back());
-                        share(b, edges[j].a, scales[i].back(), scales[j].front());
-                    }
-                }
-                for (std::size_t i = 0; i < edges.size(); ++i)
-                {
-                    const auto& [a, b, alpha] = edges[i];
-                    if (cross)
-                    {
-                        const float dx = a.x == b.x ? faceX - gx : 0.0f;
-                        const float dy = a.y == b.y ? faceY - gy : 0.0f;
-                        emitWallBaseTuck(a.x - dx, a.y - dy, b.x - dx, b.y - dy, dx, dy, elevPx, alpha);
-                    }
-                    const bool recessed = a.x == b.x ? a.x != xEnd : a.y != yStart;
-                    if (cross && recessed && ray.x != 0 && ray.y != 0)
-                    {
-                        emitShoulder(a, b, ray, elevPx, alpha);
-                        continue;
-                    }
-                    // A straight N-S lattice or clerestory overlooking the carpet admits
-                    // light along the same unobstructed sweep as its supporting wall.
-                    const auto window = profile.indoorFill && profile.preset != BattleAtmospherePreset::TreasureCavern
-                        && a.x == b.x && std::abs(a.y - b.y) == 1.f && ray.x > 0
-                        ? windowOverCarpet(plan, x, y) : StageLight::None;
-                    emitClippedWallStrip(a.x, a.y, b.x, b.y, ray.x, ray.y, elevPx, alpha, scales[i], window);
-                }
-            }
+            work.casters.push_back({cell.foregroundPrimary, {gx, gy}, elevPx, 1.f});
+        }
+    }
+    buildShadows(&plan, profile, layout, work, outShadows);
+}
+
+void BattleAtmosphere::buildOutdoorShadows(std::span<const BattleOutdoorProp> props,
+    const BattleAtmosphereProfile& profile, std::vector<BattleCastShadow>& outShadows, CastShadowScratch* scratch)
+{
+    CastShadowScratch local;
+    auto& work = scratch ? *scratch : local;
+    work.casters.clear();
+    work.outdoorWalls.clear();
+    // Clip on an integer lattice, then translate by the fractional camera offset.
+    // Rounding each foot independently can break joins during a pan.
+    constexpr BattleProjection patch{.yScale = 1, .originCells = kGrid};
+    Pointf offset;
+    for (const auto& prop : props)
+    {
+        const auto kind = classifyShadowCaster(prop.ref);
+        if (kind != ShadowCasterKind::TallWall && kind != ShadowCasterKind::LowWall) continue;
+        const auto p = patch.coordinates(prop.foot.x, prop.foot.y);
+        if (work.outdoorWalls.empty())
+        {
+            offset = {p.x - std::round(p.x), p.y - std::round(p.y)};
+            work.outdoorWalls.resize(BiomeKitScenePlan::kCellCount);
+        }
+        const int x = int(std::round(p.x - offset.x)), y = int(std::round(p.y - offset.y));
+        if (x < 0 || x >= kGrid || y < 0 || y >= kGrid) continue;
+        auto& wall = work.outdoorWalls[y * kGrid + x];
+        // A tall end post and its low return share a cell.
+        if (!wall.valid()) work.casters.push_back({prop.ref, {float(x), float(y)}, 0, 1});
+        if (!wall.valid() || kind == ShadowCasterKind::TallWall) wall = prop.ref;
+    }
+    for (auto& caster : work.casters)
+        caster.ref = work.outdoorWalls[int(caster.grid.y) * kGrid + int(caster.grid.x)];
+    for (const auto& prop : props)
+    {
+        const auto kind = classifyShadowCaster(prop.ref);
+        if (kind != ShadowCasterKind::Tree && kind != ShadowCasterKind::Prop) continue;
+        work.casters.push_back({prop.ref, patch.coordinates(prop.foot.x, prop.foot.y) - offset, 0, prop.scale});
+    }
+    buildShadows(nullptr, profile, BattleShadowLayout::ClassicIsometric, work, outShadows);
+    if (work.outdoorWalls.empty()) return;
+    for (auto& shadow : outShadows)
+    {
+        if (shadow.shape == BattleShadowShape::WallStrip)
+        {
+            shadow.edgeX0 += offset.x;
+            shadow.edgeX1 += offset.x;
+            shadow.edgeY0 += offset.y;
+            shadow.edgeY1 += offset.y;
+        }
+        else
+        {
+            shadow.gridX += offset.x;
+            shadow.gridY += offset.y;
         }
     }
 }

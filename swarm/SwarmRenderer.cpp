@@ -28,9 +28,11 @@ constexpr double WeatherStart = 24.0;
 constexpr int FogStep = 16;
 constexpr int FogWidth = 1280 / FogStep + 1;
 constexpr int FogHeight = 720 / FogStep + 1;
-constexpr int GroundMarginX = 144;
-constexpr int GroundMarginY = 108;
-constexpr Rect Patch{int(BattleAmbientLayer::width / 2) - 640, int(BattleAmbientLayer::height / 2) - 379, 1280, 720};
+constexpr int ColumnWidth = int(2 * Projection.halfWidth);
+constexpr int RowHeight = int(Projection.screenRowStep());
+constexpr int GroundMarginX = 2 * ColumnWidth;
+constexpr int GroundMarginY = 6 * RowHeight;
+const Rect Patch{int(BattleAmbientLayer::width / 2 - ViewCenter.x), int(BattleAmbientLayer::height / 2 - ViewCenter.y), 1280, 720};
 constexpr Color White{255, 255, 255, 255};
 constexpr Color Gold{238, 202, 133, 255};
 constexpr Color Jade{149, 206, 178, 255};
@@ -58,7 +60,7 @@ bool visible(Pointf p, float margin = 96)
     return p.x > -margin && p.x < 1280 + margin && p.y > -margin && p.y < 720 + margin;
 }
 
-float angleOf(Pointf v) { return std::atan2(v.y * .76f, v.x); }
+float angleOf(Pointf v) { return std::atan2(v.y * Projection.yScale, v.x); }
 
 Pointf onEllipse(Pointf center, float x, float y, float angle)
 {
@@ -76,7 +78,9 @@ float oscillate(float frame) { return .5f + .5f * std::sin(frame * .066f); }
 
 Pointf Renderer::lightPoint(Pointf p, float z) const
 {
-    return sight_.local(camera_ + Pointf{p.x-640, (p.y-379)/.76f, z});
+    auto world = Projection.world(p, camera_, ViewCenter);
+    world.z = z;
+    return sight_.local(world);
 }
 
 Renderer::Renderer(const Assets& assets) : assets_(assets)
@@ -180,7 +184,7 @@ void Renderer::ring(Pointf center, float radius, float width, Color color, float
     for (int i = 0; i <= segments; ++i)
     {
         const float angle = Tau * (i * arc / segments - .25f);
-        const auto unit = Pointf{std::cos(angle), std::sin(angle) * .76f};
+        const auto unit = Pointf{std::cos(angle), std::sin(angle) * Projection.yScale};
         const int base = int(batch_.vertices.size());
         for (float offset : {0.f, width})
         {
@@ -197,7 +201,7 @@ void Renderer::step(Sprite& sprite, Pointf heading, float stride, float weight)
     const auto* pose = tex.fighterPose();
     if (!pose || weight <= 0 || stride == 0) return;
     auto d = direction(heading);
-    d.y *= .76f;
+    d.y *= Projection.yScale;
     if (sprite.flip) d.x = -d.x;
     const BattleFootwork gait{.distance = stride / sprite.scale, .period = 154.f,
         .weight = weight * std::min(1.f, stride / 19.f)};
@@ -233,7 +237,6 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
     auto* tex = sprite.texture;
     const int slot = tex->count == 1 ? 0 : TextureManager::cyclicFrameIndex(*tex, time_, tex->num_);
     batch_.bind(tex->tex[slot]);
-    const auto first = int(batch_.vertices.size());
     Color tint = sprite.tint;
     BattleWallShading shading{fades, sprite.foot.x};
     const bool lit = !sprite.echo && !BattleAtmosphereRenderer::selfLit(sprite.ref);
@@ -241,7 +244,7 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
     {
         const auto p = sprite.foot;
         tint = sky_.spriteLight({p.x + Patch.x, 2 * (p.y + Patch.y), sprite.lift}, tint,
-            {sprite.fighter, isBambooUnderstory(sprite.ref)});
+            {sprite.fighter, isMeadowPlant(sprite.ref)});
         const float dark = weather_.night * (sprite.fighter ? .38f : .72f);
         tint.r = std::uint8_t(tint.r*(1-.58f*dark));
         tint.g = std::uint8_t(tint.g*(1-.33f*dark));
@@ -254,20 +257,31 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
             tint.b = std::uint8_t(std::lerp(float(tint.b), float(sprite.tint.b), .74f));
         }
         if (sight_.enabled() && sprite.wallPorts)
-            shading.applyFog(sight_.field(), lightPoint(p), sprite.wallPorts, World::tile(1, 0).y);
+            shading.applyFog(sight_.field(), lightPoint(p), sprite.wallPorts, Projection.rowStep());
         else if (sight_.enabled() && !sprite.fighter)
             tint = sight_.field().spriteLight(lightPoint(p), tint);
     }
+    const auto& field = sight_.field();
+    const bool local = lit && field.hasLights();
     if (sprite.motion < 0)
     {
+        const auto first = batch_.vertices.size();
+        const auto bounds = sprite.bounds();
+        const float left = bounds.x - sprite.foot.x, top = sprite.foot.y - sprite.lift - bounds.y;
+        const BattleFogOfWar::SpriteSurface surface{lightPoint(sprite.foot, sprite.lift), {1, 0},
+            left, left + bounds.w, top - bounds.h, top};
+        const bool sample = local && (sprite.angle || field.lightsSprite(surface));
         if (sprite.angle)
         {
             const auto [pivot, scale] = sprite.placement();
             quad(tex, sprite.foot - Pointf{0, sprite.lift}, pivot, {scale,scale}, tint, sprite.flip, sprite.angle);
         }
         else
-            batch_.sprite(tex->tex[slot], tex->sourceRect(slot), sprite.bounds(), tint, sprite.flip, shading);
-        if (lit) illuminate(sprite, first);
+        {
+            shading.sampleLight = sample && !(reduced_ && sprite.distant);
+            batch_.sprite(tex->tex[slot], tex->sourceRect(slot), bounds, tint, sprite.flip, shading);
+        }
+        if (sample) illuminate(sprite, std::span(batch_.vertices).subspan(first), surface);
         return;
     }
     // The same planted soles drive the articulated fighter and its ground projection.
@@ -293,53 +307,46 @@ void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath
         for (auto& v : std::span(batch_.vertices).subspan(base))
             v.color.a *= BattleSceneRenderMath::wallOpacityAt(fades, v.position);
     for (int index : mesh.indices) batch_.indices.push_back(base + index);
-    if (lit) illuminate(sprite, first);
+    if (local) illuminate(sprite, std::span(batch_.vertices).subspan(base),
+        {.anchor = lightPoint(sprite.foot, sprite.lift)});
 }
 
-void Renderer::illuminate(const Sprite& sprite, int first)
+void Renderer::illuminate(const Sprite& sprite, std::span<SDL_Vertex> vertices,
+    const BattleFogOfWar::SpriteSurface& surface)
 {
-    // Local light shares the sprite's alpha and UVs. Add it to the floating point
-    // tint so lit and unlit fighters stay in the same depth-ordered atlas batch.
+    // Preserve painter order by applying the shared diffuse/scatter samples in the atlas batch.
     const auto& field = sight_.field();
-    const auto anchor = lightPoint(sprite.foot, sprite.lift);
-    const bool flat = reduced_ && sprite.distant;
-    const bool column = sprite.fighter && !flat;
-    if (column)
-    {
-        field.prepareActorLightColumn(anchor.x, anchor.y, anchor.z, anchor.z + 112, column_);
-        if (column_.empty()) return;
-    }
-    const auto center = column ? column_.sample(anchor.z + 24).diffuse :
-        field.surfaceLight(anchor + Pointf{0, 0, 24}).diffuse;
-    if (std::max({center.r,center.g,center.b}) < 12) return;
-    // Rigid sprites have two pairs of corners at identical heights. A pair
-    // shares one sample, including wall occlusion, even in detailed mode.
-    float previous = -1;
-    auto light = center;
-    for (auto& v : std::span(batch_.vertices).subspan(first))
-    {
-        const float height = std::max(anchor.z, sprite.foot.y-v.position.y);
-        if (column && previous != height)
-        {
-            light = column_.sample(height).diffuse;
-            previous = height;
-        }
-        else if (!sprite.fighter)
-            light = field.surfaceLight({anchor.x + .47f*(v.position.x-sprite.foot.x), anchor.y, height}).diffuse;
+    auto apply = [&](SDL_Vertex& v, BattleSurfaceLight light) {
         auto& color = v.color;
-        // Soften stacked lights without changing the hue of each source.
-        const float gain = 1.f / (255.f + .65f * std::max({light.r, light.g, light.b}));
-        color.r += light.r * gain;
-        color.g += light.g * gain;
-        color.b += light.b * gain;
+        const auto d = light.diffuse;
+        const float gain = 1.f / (255.f + .65f * std::max({d.r, d.g, d.b}));
+        color.r += d.r * gain + light.scatter.r / 255.f;
+        color.g += d.g * gain + light.scatter.g / 255.f;
+        color.b += d.b * gain + light.scatter.b / 255.f;
         if (software_)
         {
-            // The CPU backend clamps vertex colors to bytes. Preserve the light's hue.
             const float peak = std::max({1.f, color.r, color.g, color.b});
             color.r /= peak;
             color.g /= peak;
             color.b /= peak;
         }
+    };
+    if (sprite.motion >= 0 || sprite.angle || (reduced_ && sprite.distant))
+    {
+        // A deformed mesh no longer has straight columns. Distant rigid fighters
+        // use just their four corners on the reduced-detail path.
+        for (auto& v : vertices)
+            apply(v, field.surfaceLight({surface.anchor.x + (v.position.x - sprite.foot.x),
+                surface.anchor.y, sprite.foot.y - v.position.y}));
+        return;
+    }
+    constexpr auto stride = BattleWallShading::Columns + 1;
+    for (int i = 0; i < stride; ++i)
+    {
+        field.prepareSpriteColumn(surface, vertices[i].position.x - sprite.foot.x, column_);
+        if (column_.empty()) continue;
+        for (std::size_t j = i; j < vertices.size(); j += stride)
+            apply(vertices[j], column_.sample(sprite.foot.y - vertices[j].position.y));
     }
 }
 
@@ -352,8 +359,8 @@ void Renderer::rebuildGround(const World& world, int column, int centerRow)
     terrainRow_ = centerRow;
     const auto& palette = assets_.theme();
     // A small margin lets the camera move between rebuilds without touching the full world.
-    const int rows = groundCache_ ? GroundMarginY / 18 : 0;
-    const int columns = 11 + (groundCache_ ? GroundMarginX / 72 : 0);
+    const int rows = groundCache_ ? GroundMarginY / RowHeight : 0;
+    const int columns = 11 + (groundCache_ ? GroundMarginX / ColumnWidth : 0);
     const int last = centerRow + 23 + rows;
     for (int row = centerRow - 25 - rows; row <= last + (world.enclosed() ? 8 : 0); ++row)
     {
@@ -362,11 +369,11 @@ void Renderer::rebuildGround(const World& world, int column, int centerRow)
         {
             const int x = col + (row >> 1) + (row & 1);
             const int y = row - x;
-            const Pointf p{float((x - y) * 36), row * (18.f / .76f)};
+            const auto p = World::tile(x, y);
             // The upper part of a wall can enter view before its foot does.
             if (const auto ports = world.barrier(x,y)) ramparts_.push_back({p, ports});
             if (row > last) continue;
-            const Pointf center{float(640 + (x - y) * 36), float(379 + row * 18)};
+            const auto center = ViewCenter + Projection.screenTile(x, y);
             terrainTiles_.push_back({assets_.tile(x, y), center});
             const auto surface = world.surface(x,y);
             if (surface != Surface::Land)
@@ -390,7 +397,7 @@ void Renderer::rebuildGround(const World& world, int column, int centerRow)
             {
                 if (world.trail(p) < .6f) continue;
                 int mask{};
-                constexpr float half = 18.f / .76f;
+                constexpr float half = Projection.rowStep();
                 if (world.trail(p + Pointf{36, -half}) < .6f) mask |= 1;
                 if (world.trail(p + Pointf{36, half}) < .6f) mask |= 2;
                 if (world.trail(p + Pointf{-36, half}) < .6f) mask |= 4;
@@ -416,25 +423,27 @@ void Renderer::rebuildGround(const World& world, int column, int centerRow)
 
 SDL_FRect Renderer::groundSource() const
 {
-    return {camera_.x - terrainColumn_ * 72 + GroundMarginX,
-        camera_.y * .76f - terrainRow_ * 18 + GroundMarginY, 1280, 720};
+    const auto p = Projection.screen(camera_);
+    return {p.x - terrainColumn_ * ColumnWidth + GroundMarginX,
+        p.y - terrainRow_ * RowHeight + GroundMarginY, 1280, 720};
 }
 
 void Renderer::ground(const World& world)
 {
-    const float cx = camera_.x, cy = camera_.y * .76f;
-    const float dx = cx - terrainColumn_ * 72, dy = cy - terrainRow_ * 18;
-    if (terrainTiles_.empty() || std::abs(dx) > (groundCache_ ? GroundMarginX : 72)
-        || std::abs(dy) > (groundCache_ ? GroundMarginY : 36))
+    const auto camera = Projection.screen(camera_);
+    const float dx = camera.x - terrainColumn_ * ColumnWidth, dy = camera.y - terrainRow_ * RowHeight;
+    if (terrainTiles_.empty() || std::abs(dx) > (groundCache_ ? GroundMarginX : ColumnWidth)
+        || std::abs(dy) > (groundCache_ ? GroundMarginY : 2 * RowHeight))
     {
         // Bias the next padded view into the direction of travel, keeping
         // enough overlap for an immediate turn. A jump starts centered.
         const bool pan = groundCache_ && !terrainTiles_.empty() && std::abs(dx) < 2*GroundMarginX &&
             std::abs(dy) < 2*GroundMarginY;
-        const float leadX = pan && std::abs(dx) > GroundMarginX ? std::copysign(72.f,dx) : 0.f;
-        const float leadY = pan && std::abs(dy) > GroundMarginY ? std::copysign(54.f,dy) : 0.f;
-        const int column = int(std::round((cx+leadX) / 72.f)), row = int(std::round((cy+leadY) / 18.f));
-        const int shiftX = (terrainColumn_ - column) * 72, shiftY = (terrainRow_ - row) * 18;
+        const float leadX = pan && std::abs(dx) > GroundMarginX ? std::copysign(float(ColumnWidth), dx) : 0.f;
+        const float leadY = pan && std::abs(dy) > GroundMarginY ? std::copysign(3.f * RowHeight, dy) : 0.f;
+        const int column = int(std::round((camera.x + leadX) / ColumnWidth));
+        const int row = int(std::round((camera.y + leadY) / RowHeight));
+        const int shiftX = (terrainColumn_ - column) * ColumnWidth, shiftY = (terrainRow_ - row) * RowHeight;
         const bool reuse = previousGround_ && !terrainTiles_.empty();
         rebuildGround(world, column, row);
         if (groundCache_) cacheGround(shiftX, shiftY, reuse);
@@ -445,7 +454,7 @@ void Renderer::ground(const World& world)
         const SDL_FRect screen{0, 0, 1280, 720};
         SDL_RenderTexture(Engine::getInstance()->getRenderer(), groundCache_.get(), &source, &screen);
     }
-    else paintGround({camera_.x, camera_.y * .76f}, 1280, 720);
+    else paintGround(camera, 1280, 720);
 }
 
 void Renderer::cacheGround(int shiftX, int shiftY, bool reuse)
@@ -468,7 +477,7 @@ void Renderer::cacheGround(int shiftX, int shiftY, bool reuse)
         return;
     }
     engine->fillColor({26, 30, 28, 255}, 0, 0, bounds.w, bounds.h, BLENDMODE_NONE);
-    paintGround({float(terrainColumn_ * 72 - GroundMarginX), float(terrainRow_ * 18 - GroundMarginY)},
+    paintGround({float(terrainColumn_ * ColumnWidth - GroundMarginX), float(terrainRow_ * RowHeight - GroundMarginY)},
         bounds.w, bounds.h, cached);
     batch_.flush();
     if (!SDL_RectEmpty(&cached))
@@ -573,7 +582,9 @@ void Renderer::rooms(const World& world)
                 auto* wall = assets_.world(Bamboo, part[back]);
                 if (back == 5) wall = window ? assets_.world(Bamboo, 10) : assets_.world(CaneX, y & 3);
                 if (back == 10) wall = window ? assets_.world(Bamboo, 9) : assets_.world(CaneY, x & 3);
-                scenery(wall, at(x,y), 1, 1, {}, back == 8, back);
+                // Raw bamboo art uses the kit wall's footprint and directional shadow.
+                scenery(wall, at(x,y), 1, 1, {BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + back},
+                    back == 8, back);
             }
         // Furnish the side bays, leaving a clear aisle across the interactable object.
         namespace Sect = SectKitSprite;
@@ -901,7 +912,7 @@ void Renderer::lightScene(const Combat& f)
     // Silhouettes share a maximum-coverage mask, so they may be sorted by atlas page without changing depth.
     std::ranges::sort(casters_, std::less<>{}, &BattleSilhouetteCaster::texture);
     auto* engine = Engine::getInstance();
-    sky_.updateOutdoorShadows(props_, {camera_.x - 640 - Patch.x, camera_.y * .76f - 379 - Patch.y});
+    sky_.updateOutdoorShadows(props_, Projection.screen(camera_) - ViewCenter - Pointf{float(Patch.x), float(Patch.y)});
     sky_.drawClassicGroundLighting(engine, Patch, {}, 1280, 720, WeatherStart + time_, casters_);
     conditions(f);
     // Fallen art projects flat onto the ground even with atmospheric shadows disabled.
@@ -990,8 +1001,11 @@ void Renderer::lightScene(const Combat& f)
     if (!groundCache_) return;
     const auto source = groundSource();
     const auto low = lightPoint({0, 0});
-    const auto high = low + Pointf{source.w, source.h / .76f};
-    const auto project = [=](float x, float y) -> FPoint { return {x - low.x, (y - low.y) * .76f}; };
+    const auto high = Projection.world({source.w, source.h}, low);
+    const auto project = [=](float x, float y) -> FPoint {
+        const auto p = Projection.screen({x, y}, low);
+        return {p.x, p.y};
+    };
     lighting_.drawGround(groundCache_.get(), sight_.field(), low, high, project,
         [=](float x, float y) -> FPoint {
             const auto p = project(x, y);
@@ -1005,7 +1019,7 @@ void Renderer::updateFog()
     constexpr int stride = FogWidth + 2;
     fogCoverage_.resize(stride * (FogHeight + 2));
     const auto point = [this](int x, int y) {
-        return camera_ + Pointf{float(x*FogStep-640), (y*FogStep-379)/.76f};
+        return Projection.world({float(x*FogStep), float(y*FogStep)}, camera_, ViewCenter);
     };
     for (int y = -1; y <= FogHeight; ++y)
         for (int x = -1; x <= FogWidth; ++x)
@@ -1037,7 +1051,7 @@ void Renderer::drawFog()
     // Sight changes after four world units of motion. The half-texel border
     // covers the intervening camera movement at fractional display ticks.
     const auto offset = project(fogCamera_, camera_);
-    const SDL_FRect dest{offset.x - 640 - FogStep/2, offset.y - 379 - FogStep/2,
+    const SDL_FRect dest{offset.x - ViewCenter.x - FogStep/2, offset.y - ViewCenter.y - FogStep/2,
         FogWidth*FogStep, FogHeight*FogStep};
     SDL_RenderTexture(Engine::getInstance()->getRenderer(), fogTexture_.get(), nullptr, &dest);
 }
@@ -1138,7 +1152,7 @@ void Renderer::cues(const Game& game)
             if (std::ranges::any_of(warnings_, [&](const auto& w) { return w.coincides(zone); })) continue;
             warnings_.push_back({&zone});
             const float heat = phase * phase;
-            ellipse(p, zone.radius, zone.radius * .76f, fade({141, 38, 24, 128}, .43f + .42f * heat),
+            ellipse(p, zone.radius, zone.radius * Projection.yScale, fade({141, 38, 24, 128}, .43f + .42f * heat),
                 fade({103, 25, 22, 102}, .39f + .49f * heat), 48);
         }
         else if (zone.effect == GroundEffect::FireLine)
@@ -1151,7 +1165,7 @@ void Renderer::cues(const Game& game)
             zone.effect == GroundEffect::IceCore || zone.effect == GroundEffect::Flower)
         {
             const auto tint = shade(zone.art);
-            ellipse(p,zone.radius,zone.radius*.76f,fade(tint,.1f),fade(tint,.19f),40);
+            ellipse(p,zone.radius,zone.radius*Projection.yScale,fade(tint,.1f),fade(tint,.19f),40);
             ring(p,zone.radius,2,fade(tint,.6f));
         }
         else if (zone.art == Art::Taiji)
@@ -1164,12 +1178,12 @@ void Renderer::cues(const Game& game)
                 const auto color = side ? tint : White;
                 const float r = zone.radius * (.87f - .56f * phase * phase);
                 const float angle = Tau * (phase + side * .5f);
-                const auto head = onEllipse(p, r, r * .76f, angle);
+                const auto head = onEllipse(p, r, r * Projection.yScale, angle);
                 for (int i = 1; i <= 10; ++i)
                 {
                     const float width = (7.f + zone.absorbed) * (1 - i * .08f);
-                    const auto trail = onEllipse(p, r, r * .76f, angle - .12f * i);
-                    ellipse(trail, width, width * .76f, {}, fade(color, .78f), 8);
+                    const auto trail = onEllipse(p, r, r * Projection.yScale, angle - .12f * i);
+                    ellipse(trail, width, width * Projection.yScale, {}, fade(color, .78f), 8);
                 }
                 ellipse(head, 11, 8, {}, color);
                 ellipse(head, 4, 3, color, White, 8);
@@ -1216,7 +1230,7 @@ void Renderer::cues(const Game& game)
             const float size = zone.radius * (2.20f + .065f * breath);
             const float strength = std::min(1.f, (1 - phase) * 4.f);
             // Keep overlapping flame trails translucent. The painted boundary follows the hit radius.
-            stamp(fire ? EffectArt::Fire : EffectArt::Venom, p, size, size * .76f,
+            stamp(fire ? EffectArt::Fire : EffectArt::Venom, p, size, size * Projection.yScale,
                 strength * (fire ? .46f : .68f), int(zone.position.x) % 2 != 0);
         }
     }
@@ -1315,7 +1329,7 @@ void Renderer::telegraphs()
             const auto q = axis * (outside ? 1.055f : .45f);
             const float u = (src.x + src.w*(.475f + q.x * .3735f)) / page->w;
             const float v = (src.y + src.h*(.479f + q.y * .3735f)) / page->h;
-            return {{p.x + q.x * zone.radius, p.y + q.y * zone.radius * .76f},
+            return {{p.x + q.x * zone.radius, p.y + q.y * zone.radius * Projection.yScale},
                 {1, 1, 1, coverage * (.52f + .36f*t*t)}, {u, v}};
         });
     }
@@ -1327,7 +1341,7 @@ void Renderer::telegraphs()
         const auto stroke = [&](float radius, float width, Color color) {
             band(warning, nullptr, [&](Pointf axis, bool outside, float coverage) -> SDL_Vertex {
                 const float r = outside ? radius : radius - width;
-                return {{p.x + axis.x * r, p.y + axis.y * r * .76f}, rgba(fade(color, coverage)), {}};
+                return {{p.x + axis.x * r, p.y + axis.y * r * Projection.yScale}, rgba(fade(color, coverage)), {}};
             });
         };
         stroke(zone.radius, 1.6f, fade({249, 120, 79, 255}, .73f + .27f * t));
@@ -1353,7 +1367,7 @@ void Renderer::trialArea(const Trial& trial)
     if (trial.source == Source::Drum)
     {
         const auto p = project(trial.position, camera_);
-        ellipse(p, Trial::Radius, Trial::Radius * .76f, fade(Gold, .26f), fade(Gold, .04f));
+        ellipse(p, Trial::Radius, Trial::Radius * Projection.yScale, fade(Gold, .26f), fade(Gold, .04f));
         ring(p, Trial::Radius, 3, fade(Gold, .62f));
         ring(p, Trial::Radius + 6, 5, Jade, float(trial.progress) / Trial::Required);
     }
@@ -1365,7 +1379,7 @@ void Renderer::trialArea(const Trial& trial)
             const bool next = i == trial.progress;
             const auto color = next ? tint : fade(White, .44f);
             const float radius = Trial::Touch;
-            ellipse(p, radius, radius*.76f, fade(color, .54f), {17, 49, 48, 152});
+            ellipse(p, radius, radius*Projection.yScale, fade(color, .54f), {17, 49, 48, 152});
             ring(p, radius, next ? 3.f : 1.5f, color);
             if (next)
             {
@@ -1485,7 +1499,7 @@ void Renderer::prepareActors(const Combat& f)
                 // to the body so camera motion never changes the resting pose.
                 const auto grid = [&](Pointf point) {
                     const auto delta = point - position;
-                    return BattleFallenFootprint::grid({delta.x, 2 * .76f * delta.y});
+                    return BattleFallenFootprint::grid({delta.x, 2 * Projection.yScale * delta.y});
                 };
                 blocks.clear();
                 for (const auto& wall : walls)
@@ -1620,21 +1634,67 @@ void Renderer::drawMarkers()
     }
 }
 
-void Renderer::vfx(Art art, bool flight, Pointf position, float phase, float size, float angle)
+float Renderer::effectOpacity(Art art, Pointf position, bool flight) const
 {
-    const auto& look = assets_.technique(art);
-    if (!look.group) return;
-    const auto& clip = battleWugongClip(*look.profile, flight ? BattleVfxPhase::Flight : BattleVfxPhase::Impact);
-    auto* tex = look.group->group_[clip.start + std::min(int(phase * clip.count), clip.count - 1)]->atGameScale();
+    if (art == Art::Count) return 1.f;
     const float distance = (position - Pointf{640, 345}).norm();
-    const float floorOpacity = flight ? .18f : .62f;
-    const float opacity = art == Art::Count ? clip.alpha :
-        clip.alpha * std::clamp(floorOpacity + distance * .0095f - .09f * pressure_, floorOpacity, .94f);
-    quad(tex, position, {float(tex->dx), float(tex->dy)}, clip.scale * size, fade(White, opacity), false, angle);
+    const float floor = flight ? .18f : .62f;
+    return std::clamp(floor + distance * .0095f - .09f * pressure_, floor, .94f);
+}
+
+void Renderer::impact(const Effect& effect, Pointf position, float size)
+{
+    const auto& look = assets_.technique(effect.art);
+    if (!look.group) return;
+    const auto& clip = battleImpactClip(*look.profile, effect.contact);
+    const auto frame = battleVfxFrame(clip, BattleVfxPhase::Impact,
+        sample_.tick(effect.duration - effect.life), effect.duration);
+    if (frame < 0) return;
+    drawBattleVfxSpriteTexture(look.group->group_[frame]->atGameScale(), clip.scale, clip.alpha,
+        position, size, 0, 1, effectOpacity(effect.art, position, false), &batch_);
+}
+
+void Renderer::projectile(const Missile& shot, int frame, bool ground)
+{
+    const auto& look = assets_.technique(shot.art);
+    if (!look.group || (ground && look.profile->shadow == BattleVfxShadow::None)) return;
+    const auto position = sample_.position(shot);
+    const bool hostile = shot.art == Art::Count;
+    const auto p = project(position, camera_) - Pointf{0, hostile ? 12.f : 24.f};
+    if (!visible(p, 180) || !sight_.visible(position)) return;
+    const float size = hostile ? .53f : std::clamp(shot.radius / 52.f, .50f, .94f);
+    const auto& profile = *look.profile;
+    const float distance = shot.distanceBeforeStep + (position - shot.previous).norm();
+    const float reveal = battleProjectileReveal(distance, battleWugongBodyLength(profile) * size);
+    const float opacity = effectOpacity(shot.art, p, true);
+    if (ground)
+    {
+        if (const auto shadow = battleProjectileShadow(profile, position, shot.velocity, reveal, opacity, size))
+        {
+            batch_.flush();
+            drawBattleProjectileShadow(*shadow, [this](Pointf foot) { return project(foot, camera_); });
+        }
+        return;
+    }
+    const auto vel = Projection.screen(shot.velocity);
+    if (const float speed = vel.norm(); !hostile && speed > .5f)
+    {
+        const auto trailLen = std::clamp(speed * (shot.art == Art::Swords || shot.art == Art::Meridians ? 5.2f : 3.6f), 18.f, 72.f);
+        const auto tail = p - vel * (std::min(trailLen, distance) / speed);
+        const auto color = shade(shot.art);
+        taper(p, tail, shot.lob ? 7.f : 4.6f, .6f, fade(color, .68f), fade(color, .04f));
+        taper(p, tail, 1.8f, .2f, fade(White, .72f), fade(White, .0f));
+    }
+    const auto& clip = profile.flight;
+    const int index = battleVfxFrame(clip, BattleVfxPhase::Flight, float((hostile ? shot.life : frame) / 2), clip.count);
+    if (index < 0) return;
+    drawBattleVfxSpriteTexture(look.group->group_[index]->atGameScale(), clip.scale, clip.alpha,
+        p, size, angleOf(shot.velocity), reveal, opacity, &batch_);
 }
 
 void Renderer::groundWaves(const Combat& f)
 {
+    for (const auto& shot : f.missiles) projectile(shot, f.frame, true);
     const auto groundPoint = [this](Pointf world) {
         return project(world, camera_) - Pointf{0, world.z * FighterScale};
     };
@@ -1654,7 +1714,7 @@ void Renderer::groundWaves(const Combat& f)
         if (effect.kind == Visual::Flash && (effect.art == Art::Frost || effect.art == Art::Count))
         {
             const float size = effect.radius * (1.2f + .86f * std::min(1.f, 4 * t));
-            stamp(effect.art == Art::Frost ? EffectArt::Frost : EffectArt::Ward, p, size, size * .76f, 1 - t);
+            stamp(effect.art == Art::Frost ? EffectArt::Frost : EffectArt::Ward, p, size, size * Projection.yScale, 1 - t);
             continue;
         }
         pulse_.WugongVfx = assets_.technique(effect.art).profile;
@@ -1690,26 +1750,7 @@ void Renderer::attacks(const Combat& f)
             ring(p, 9, 2, shade(Art::Meridians));
     }
     for (const auto& shot : f.missiles)
-    {
-        if (shot.art == Art::Count) continue;
-        const auto position = sample_.position(shot);
-        if (!sight_.visible(position)) continue;
-        const auto p = project(position, camera_) - Pointf{0, 24};
-        if (!visible(p, 180)) continue;
-        const auto vel = Pointf{shot.velocity.x, shot.velocity.y * .76f};
-        if (const float speed = vel.norm(); speed > .5f)
-        {
-            const auto trailLen = std::clamp(speed * (shot.art == Art::Swords || shot.art == Art::Meridians ? 5.2f : 3.6f), 18.f, 72.f);
-            const auto tail = p - vel * (trailLen / speed);
-            const auto color = shade(shot.art);
-            taper(p, tail, shot.lob ? 7.f : 4.6f, .6f, fade(color, .68f), fade(color, .04f));
-            taper(p, tail, 1.8f, .2f, fade(White, .72f), fade(White, .0f));
-        }
-        const auto& look = assets_.technique(shot.art);
-        if (look.group)
-            vfx(shot.art, true, p, float((f.frame / 2) % look.profile->flight.count) / look.profile->flight.count,
-                std::clamp(shot.radius / 52.f, .50f, .94f), angleOf(shot.velocity));
-    }
+        if (shot.art != Art::Count) projectile(shot, f.frame, false);
     for (int i=0; i<f.storedSwords()+f.swordGuards(); ++i)
     {
         const bool ward = i >= f.storedSwords();
@@ -1729,7 +1770,12 @@ void Renderer::attacks(const Combat& f)
         const auto prev = project(f.bellPosition(i, {std::max(0.f, sample_.phase - .7f)}), camera_) - Pointf{0, 20};
         if (lengthSquared(p - prev) > 1.f)
             taper(p, p + (prev - p) * 3.5f, 3.5f, .4f, fade(Shades[id(Art::Bell)], .52f), fade(Shades[id(Art::Bell)], 0.f));
-        vfx(Art::Bell, true, p, float(f.frame % 24) / 24, .52f, 0);
+        const auto& bell = assets_.technique(Art::Bell);
+        if (!bell.group) continue;
+        const auto& clip = bell.profile->flight;
+        const int index = battleVfxFrame(clip, BattleVfxPhase::Flight, (f.frame % 24) * clip.count / 24.f, clip.count);
+        if (index >= 0) drawBattleVfxSpriteTexture(bell.group->group_[index]->atGameScale(), clip.scale, clip.alpha,
+            p, .52f, 0, 1, effectOpacity(Art::Bell, p, true), &batch_);
     }
     for (const auto& effect : f.effects)
     {
@@ -1773,11 +1819,11 @@ void Renderer::attacks(const Combat& f)
                 if (!lightning && !sight_.visible(world)) return {};
                 return BattleVfxProjection{project(world, camera_) - Pointf{0, 27}, angleOf(direction), FighterScale};
             }, BattleVfxTextureScale::Game);
-            vfx(effect.art, false, project(effect.end, camera_) - Pointf{0, 27}, t, .48f, 0);
+            impact(effect, project(effect.end, camera_) - Pointf{0, 27}, .48f);
             continue;
         }
         if (visible(p, 255))
-            vfx(effect.art, false, p - Pointf{0, 20}, t, effect.art == Art::Count ? .38f : .64f, 0);
+            impact(effect, p - Pointf{0, 20}, effect.art == Art::Count ? .38f : .64f);
     }
 }
 
@@ -1821,23 +1867,13 @@ void Renderer::enemyShots(const Combat& f)
         if (!sight_.visible(position)) continue;
         const auto p = project(position, camera_) - Pointf{0, 12};
         if (!visible(p)) continue;
-        const auto travel = direction(Pointf{shot.velocity.x, shot.velocity.y*.76f});
+        const auto travel = direction(Projection.screen(shot.velocity));
         auto* ink = assets_.effect(EffectArt::DangerStroke);
         quad(ink, p, {ink->w * .91f, ink->h * .489f}, {68.f / ink->w, 52.f / ink->h},
             fade(White, .75f), false, std::atan2(travel.y, travel.x));
     }
-    const auto& look = assets_.technique(Art::Count);
-    if (!look.group) return;
     for (const auto& shot : f.missiles)
-    {
-        if (shot.art != Art::Count) continue;
-        const auto position = sample_.position(shot);
-        if (!sight_.visible(position)) continue;
-        const auto p = project(position, camera_) - Pointf{0, 12};
-        if (!visible(p)) continue;
-        const auto phase = float((shot.life/2) % look.profile->flight.count) / look.profile->flight.count;
-        vfx(Art::Count, true, p, phase, .53f, angleOf(shot.velocity));
-    }
+        if (shot.art == Art::Count) projectile(shot, f.frame, false);
 }
 
 void Renderer::fixture(const Lantern& lamp)
@@ -1867,7 +1903,7 @@ void Renderer::conditions(const Combat& f)
     if (dark > .01f) engine->fillColor(fade({9, 20, 48, 141}, dark), 0, 0, 1280, 720);
     if (rain > .01f)
     {
-        const Pointf offset{-camera_.x, -camera_.y*.76f};
+        const Pointf offset{-camera_.x, -camera_.y*Projection.yScale};
         fieldTexture(WorldArt::Wet, offset, 1.29f, fade({119, 171, 201, 56}, rain));
         if (!reduced_)
             fieldTexture(WorldArt::Glints, offset + Pointf{frame_*.56f, frame_*.31f}, .84f,
@@ -1920,7 +1956,10 @@ void Renderer::atmosphere(const Combat& f)
     const float dust = strength[id(Weather::Dust)];
     const float flame = strength[id(Weather::Embers)];
     if (stage != Stage::Snow || snow > .7f)
-        sky_.drawSceneOverlay(Engine::getInstance(), 1280, 720, camera_.x-640, camera_.y*.76f-379, WeatherStart+time_);
+    {
+        const auto origin = Projection.screen(camera_) - ViewCenter;
+        sky_.drawSceneOverlay(Engine::getInstance(), 1280, 720, origin.x, origin.y, WeatherStart+time_);
+    }
     const float drift = frame_ * .29f + 35.f*weather_.wind;
     if (rain > .01f)
     {
@@ -1929,8 +1968,8 @@ void Renderer::atmosphere(const Combat& f)
         {
             const float speed = .61f + .09f*(i%7);
             const float x = wrap(i*631.f-camera_.x+frame_*1.6f+drift,1320)-20;
-            const float y = wrap(i*739.f-camera_.y*.76f+frame_*speed*12,780)-30;
-            const auto patch = f.world.surfaceAt(camera_+Pointf{x-640,(y-379)/.76f});
+            const float y = wrap(i*739.f-camera_.y*Projection.yScale+frame_*speed*12,780)-30;
+            const auto patch = f.world.surfaceAt(Projection.world({x, y}, camera_, ViewCenter));
             if (patch != Surface::Land && patch != Surface::Pond) continue;
             const auto color = fade({196, 219, 248, 100}, rain*speed);
             const Pointf tip{x,y};

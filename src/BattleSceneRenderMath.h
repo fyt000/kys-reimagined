@@ -3,6 +3,7 @@
 
 #include "BattleFightLayout.h"
 #include "BiomeKit.h"
+#include "BattleProjection.h"
 #include "BattleWugongVfx.h"
 #include "Engine.h"
 #include "FighterCalibration.h"
@@ -899,7 +900,7 @@ inline bool isStructuralWall(const KysChess::BiomeKitCellLayers& cell)
 
 inline Pointf wallCellCenter(int x, int y, int coordCount, float tileWidth)
 {
-    return {(x - y + coordCount) * tileWidth, (x + y) * tileWidth};
+    return KysChess::BattleProjection{.originCells = coordCount, .halfWidth = tileWidth}.tile(x, y);
 }
 
 inline float nearbyWallOpacity(const KysChess::BiomeKitScenePlan& plan, Pointf foot, float tileWidth, bool paper)

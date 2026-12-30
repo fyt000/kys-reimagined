@@ -11,11 +11,13 @@ class BattleFogOfWar;
 
 struct BattleWallShading
 {
+    static constexpr int Columns = 6;
     std::span<const BattleSceneRenderMath::WallFade> contacts;
     float anchorX{};
     float tileWidth = 36.f;
     float left = 1.f;
     float right = 1.f;
+    bool sampleLight{};
 
     void applyFog(const BattleFogOfWar& fog, Pointf center, int ports, float rowStep);
 };

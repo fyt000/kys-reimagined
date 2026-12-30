@@ -103,14 +103,8 @@ Pointf Room::door(int side) const
 float Room::distance(Pointf position) const
 {
     const auto p = position - center;
-    const float x = p.x / 72, y = p.y * (.76f / 36);
-    return std::max(std::abs(y+x) - halfX, std::abs(y-x) - halfY);
-}
-
-Point World::grid(Pointf position)
-{
-    const float x = position.x / 72, y = position.y * (.76f / 36);
-    return {int(std::round(y+x)), int(std::round(y-x))};
+    const auto cell = Projection.coordinates(p.x, p.y);
+    return std::max(std::abs(cell.x) - halfX, std::abs(cell.y) - halfY);
 }
 
 World::World(const Expedition& expedition) : stage_(expedition.stage), seed_(expedition.seed),
@@ -235,9 +229,9 @@ bool World::contains(Pointf position) const
 {
     if (!enclosed()) return std::max(std::abs(position.x),std::abs(position.y)) < extent_;
     const auto& plan = stageMap(stage_);
-    const float x = position.x/72, y = position.y*(.76f/36);
-    return plan.occupied(origin_.x + int(std::round((y+x)/plan.pitch)),
-        origin_.y + int(std::round((y-x)/plan.pitch)));
+    const auto cell = Projection.coordinates(position.x, position.y);
+    return plan.occupied(origin_.x + int(std::round(cell.x/plan.pitch)),
+        origin_.y + int(std::round(cell.y/plan.pitch)));
 }
 
 void World::boundary(Point start, Point step)

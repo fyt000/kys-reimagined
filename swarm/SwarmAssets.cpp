@@ -274,7 +274,7 @@ void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedi
             for (const auto cue : {BattleCommonVfx::CuePositive, BattleCommonVfx::StatusMana,
                     BattleCommonVfx::CueHeal, BattleCommonVfx::DefaultWave,
                     BattleCommonVfx::StatusApplied, BattleCommonVfx::StatusTick, BattleCommonVfx::StatusGuard,
-                    BattleCommonVfx::StatusBreak, BattleCommonVfx::CueSword, BattleCommonVfx::CueCleanse})
+                    BattleCommonVfx::StatusBreak, BattleCommonVfx::StatusRemoved, BattleCommonVfx::CueSword, BattleCommonVfx::CueCleanse})
                 selectFrames(frames, battleCommonVfxClip(cue));
             return frames;
         });
@@ -294,7 +294,9 @@ void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedi
                 if (!wave)
                 {
                     selectFrames(ids, look.profile->flight);
-                    selectFrames(ids, look.profile->impact);
+                    for (const auto form : {Battle::BattleAttackForm::Ranged, Battle::BattleAttackForm::Melee,
+                             Battle::BattleAttackForm::Chain})
+                        selectFrames(ids, battleImpactClip(*look.profile, form));
                     if (look.profile->link) selectFrames(ids, *look.profile->link);
                     if (look.profile->spark) selectFrames(ids, *look.profile->spark);
                 }

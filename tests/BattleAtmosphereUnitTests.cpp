@@ -86,6 +86,55 @@ TEST_CASE("Scrolling outdoor light sources keep their world phase and ground anc
     }
 }
 
+TEST_CASE("Outdoor walls and posts cast the Classic strips through fractional scrolling", "[battle][atmosphere][swarm]")
+{
+    const BattleAtmosphereProfile profile;
+    constexpr BattleProjection patch{.yScale = 1, .originCells = 64};
+    const BiomeKitSpriteRef post{BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 2};
+    const BiomeKitSpriteRef rail{BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + 8};
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    plan.at(32, 32).foregroundPrimary = post;
+    plan.at(33, 32).foregroundPrimary = rail;
+    std::vector<BattleCastShadow> expected, actual;
+    BattleAtmosphere::buildCastShadows(plan, profile, {32, 32}, 8, 8, expected);
+    REQUIRE_FALSE(expected.empty());
+    BattleAtmosphere::CastShadowScratch scratch;
+    for (const auto scroll : {Pointf{}, Pointf{12.25f, -3.5f}, Pointf{72.25f, 18.5f}})
+    {
+        const std::array props{
+            BattleOutdoorProp{rail, patch.tile(32, 32) - scroll, 1},
+            BattleOutdoorProp{post, patch.tile(32, 32) - scroll, 1},
+            BattleOutdoorProp{rail, patch.tile(33, 32) - scroll, 1},
+        };
+        BattleAtmosphere::buildOutdoorShadows(props, profile, actual, &scratch);
+        REQUIRE(actual.size() == expected.size());
+        const auto delta = patch.coordinates(scroll.x + 64 * 36, scroll.y);
+        for (size_t i = 0; i < actual.size(); ++i)
+        {
+            const auto& a = actual[i];
+            const auto& b = expected[i];
+            CHECK(a.shape == BattleShadowShape::WallStrip);
+            CHECK(a.elevationPx == 0);
+            CHECK(a.alpha == b.alpha);
+            CHECK(std::abs(a.edgeX0 - b.edgeX0 + delta.x) < .001f);
+            CHECK(std::abs(a.edgeY1 - b.edgeY1 + delta.y) < .001f);
+            CHECK(std::abs(a.castDx - b.castDx) < .001f);
+            CHECK(std::abs(a.castDy - b.castDy) < .001f);
+        }
+    }
+    const auto garden = BattleAtmosphere::profileForSubMap(1006, BiomeThemeOverride::PeachValley, false);
+    const std::array grove{
+        BattleOutdoorProp{{BiomeKitPack::ChessHubs, ChessHubKitSprite::kPeachTree}, patch.tile(31, 30), 1},
+        BattleOutdoorProp{post, patch.tile(33, 29), 1},
+    };
+    BattleAtmosphere::buildOutdoorShadows(grove, garden, actual, &scratch);
+    CHECK(actual.back().light == StageLight::None);
+    BattleAtmosphere::buildOutdoorShadows(std::span(grove).first(1), garden, actual, &scratch);
+    REQUIRE(actual.size() == 1);
+    CHECK(actual.front().light == StageLight::Canopy);
+}
+
 TEST_CASE("Scaled left-facing casts mirror both sole marks without reflecting the sun", "[battle][atmosphere][swarm]")
 {
     int token{};

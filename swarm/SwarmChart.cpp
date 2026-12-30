@@ -208,7 +208,7 @@ float Chart::routeScale(UiRect frame) const
         reach.x = std::max(reach.x, std::abs(site.position.x-player.x)+42);
         reach.y = std::max(reach.y, std::abs(site.position.y-player.y)+42);
     }
-    return std::min({.39f, (frame.w*.5f-24)/reach.x, (frame.h*.5f-24)/(.76f*reach.y)});
+    return std::min({.39f, (frame.w*.5f-24)/reach.x, (frame.h*.5f-24)/(Projection.yScale*reach.y)});
 }
 
 Color Chart::terrainColor(Pointf p) const
@@ -222,9 +222,9 @@ Color Chart::terrainColor(Pointf p) const
     {
         // Draw a narrow bank on the actual water edge instead of coloring an entire tile.
         const auto delta = p-World::tile(tile.x,tile.y);
-        const float u = delta.x/72, v = delta.y*(.76f/36);
-        if ((std::abs(v+u) > .31f && world.surface(tile.x+(v+u>0 ? 1 : -1),tile.y) != kind)
-            || (std::abs(v-u) > .31f && world.surface(tile.x,tile.y+(v-u>0 ? 1 : -1)) != kind))
+        const auto cell = Projection.coordinates(delta.x, delta.y);
+        if ((std::abs(cell.x) > .31f && world.surface(tile.x+(cell.x>0 ? 1 : -1),tile.y) != kind)
+            || (std::abs(cell.y) > .31f && world.surface(tile.x,tile.y+(cell.y>0 ? 1 : -1)) != kind))
             return {85, 156, 161, 255};
         return {35, 95, 120, 255};
     }
@@ -278,7 +278,7 @@ void Chart::drawTerrain(Layer& layer, UiRect frame, float scale, Pointf player)
     constexpr int step = 3;
     if (sight_.enabled() && !layer.mask.prepare((w+step-1)/step,(h+step-1)/step,SDL_BLENDMODE_BLEND)) return;
 
-    const float sy = scale*.76f;
+    const float sy = scale*Projection.yScale;
     const Pointf center{std::round(player.x*scale), std::round(player.y*sy)};
     const auto shift = layer.center-center;
     const bool redraw = layer.scale != scale || std::abs(shift.x) >= border || std::abs(shift.y) >= border;
@@ -365,7 +365,7 @@ bool Chart::discovered(const Landmark& site) const
 
 UiPoint Chart::project(UiRect frame, float scale, Pointf offset)
 {
-    return frame.center() + UiPoint{offset.x*scale, offset.y*scale*.76f};
+    return frame.center() + UiPoint{offset.x*scale, offset.y*scale*Projection.yScale};
 }
 
 const Landmark* Chart::pinned() const
@@ -493,7 +493,7 @@ void Chart::draw(UiRect frame, float scale, bool expanded, FrameSample sample)
             heading({edge.x-back.x, edge.y-back.y}, {d.x,d.y}, expanded ? 12 : 9, siteStyle(source).tint);
         }
     }
-    const auto forward = direction({f.player.heading.x, f.player.heading.y*.76f});
+    const auto forward = direction({f.player.heading.x, f.player.heading.y*Projection.yScale});
     const int radius = expanded ? 12 : 7;
     const auto box = badgeBox(center, radius*2);
     ui->fillRoundedRect({13, 26, 28, 255}, box.x, box.y, box.w, box.h, radius);

@@ -194,6 +194,50 @@ inline std::string battleInspectorAttributeAmount(BattleAttribute attribute, Att
     std::unreachable();
 }
 
+// Lightweight metadata for compact HUD badges and the full inspector.
+struct BattlePieceBadge
+{
+    std::string_view name;
+    BattleEffectIcon icon;
+    int amount{};
+    int remainingFrames{};
+    int durationBudgetFrames{};
+    std::string_view counter;
+    std::string_view detail;
+    int source = -1;
+    bool negative{};
+    BattleEffectLifetime lifetime = BattleEffectLifetime::Consumable;
+};
+
+inline void forEachBattleBadge(const Battle::BattleRuntimeUnitRecord& record, auto visit)
+{
+    const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon, bool budget = false) {
+        if (amount > 0)
+            visit(BattlePieceBadge{.name = name, .icon = icon, .amount = timed || budget ? 0 : amount,
+                .remainingFrames = timed ? amount : 0, .durationBudgetFrames = budget ? amount : 0,
+                .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable});
+    };
+    protection("護盾", record.shield, false, BattleEffectIcon::Shield);
+    protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
+    protection("假死復甦", record.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
+    protection("狀態護盾", record.status.statusShield, false, BattleEffectIcon::DamageBlock, true);
+    protection("控制護盾", record.status.controlShield, false, BattleEffectIcon::SingleHitCap, true);
+    protection("雙持格擋次數", record.damage.dualWieldBlocksRemaining, false, BattleEffectIcon::SwordGuard);
+    for (const auto& status : record.status.statuses)
+    {
+        const auto& catalog = statusCatalogEntry(status.kind);
+        const bool charges = catalog.quantity == StatusQuantityModel::TriggerCharges
+            || catalog.quantity == StatusQuantityModel::DamageBlockCharges;
+        const auto counter = statusQuantityCounter(catalog.quantity);
+        const bool injury = status.kind == BattleStatusKind::InternalInjury;
+        visit(BattlePieceBadge{.name = catalog.label, .icon = battleInspectorStatusIcon(status.kind),
+            .amount = counter.empty() ? 0 : status.stacks, .remainingFrames = status.remainingFrames,
+            .counter = counter, .detail = catalog.detail, .source = status.source.binding.ownerUnitId,
+            .negative = catalog.negative(), .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed :
+                charges || injury ? BattleEffectLifetime::Consumable : BattleEffectLifetime::Ongoing});
+    }
+}
+
 inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     const Battle::BattleRuntimeState& runtime, int unitId)
 {
@@ -208,24 +252,18 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         }
         return runtime.units.require(id).name;
     };
-    const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon, bool durationBudget = false)
-    {
-        if (amount > 0)
-        {
-            rows.push_back({ .name = std::string(name),
-                .value = timed || durationBudget ? "" : std::to_string(amount),
-                .remainingFrames = timed ? std::optional{amount} : std::nullopt,
-                .durationBudgetFrames = durationBudget ? std::optional{amount} : std::nullopt,
-                .icon = icon,
-                .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable });
-        }
+    forEachBattleBadge(record, [&](const BattlePieceBadge& badge) {
+        rows.push_back({.name = std::string(badge.name),
+            .value = badge.amount && badge.counter.empty() ? std::to_string(badge.amount) : std::string(badge.detail),
+            .quantity = badge.counter.empty() ? std::string{} : std::format("{}{}", badge.amount, badge.counter),
+            .remainingFrames = badge.remainingFrames > 0 ? std::optional{badge.remainingFrames} : std::nullopt,
+            .durationBudgetFrames = badge.durationBudgetFrames ? std::optional{badge.durationBudgetFrames} : std::nullopt,
+            .source = source(badge.source), .icon = badge.icon, .negative = badge.negative, .lifetime = badge.lifetime});
+    });
+    const auto immunity = [&](std::string_view name, int frames, BattleEffectIcon icon) {
+        if (frames > 0) rows.push_back({.name = std::string(name), .remainingFrames = frames,
+            .icon = icon, .lifetime = BattleEffectLifetime::Timed});
     };
-    protection("護盾", record.shield, false, BattleEffectIcon::Shield);
-    protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
-    protection("假死復甦", record.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
-    protection("狀態護盾", record.status.statusShield, false, BattleEffectIcon::DamageBlock, true);
-    protection("控制護盾", record.status.controlShield, false, BattleEffectIcon::SingleHitCap, true);
-    protection("雙持格擋次數", record.damage.dualWieldBlocksRemaining, false, BattleEffectIcon::SwordGuard);
     const auto& synergy = record.synergy;
     const auto ongoing = [&](std::string name, std::string value, BattleEffectIcon icon, bool negative = false)
     {
@@ -240,7 +278,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     if (synergy.chillImmune)
         ongoing("寒氣免疫", "不會累積寒氣", BattleEffectIcon::ColdPoison);
     else if (synergy.chillReadyFrame > runtime.movement.frame)
-        protection("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, true, BattleEffectIcon::ColdPoison);
+        immunity("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, BattleEffectIcon::ColdPoison);
     if (synergy.yinTier)
     {
         const int frame = runtime.movement.frame;
@@ -255,7 +293,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
             .icon = upper ? BattleEffectIcon::SwordGuard : BattleEffectIcon::Health,
             .lifetime = BattleEffectLifetime::Timed});
     }
-    protection("移魂免疫", synergy.soulShiftReadyFrame - runtime.movement.frame, true, BattleEffectIcon::Shadowless);
+    immunity("移魂免疫", synergy.soulShiftReadyFrame - runtime.movement.frame, BattleEffectIcon::Shadowless);
     if (synergy.protectorTier)
         ongoing("首徒守護", std::format("格擋率+{}%{}", SynergyRules::protectorBlockPct(synergy.protectorTier),
             synergy.protectorTier == 4 ? "，免受側擊和背擊的額外傷害" : ""), BattleEffectIcon::Defence);
@@ -270,21 +308,6 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
             SynergyRules::ensembleInterval), BattleEffectIcon::TrueQi);
     if (synergy.windTier)
         ongoing("回風", std::format("每次出招有{}%機率觸發", SynergyRules::windChancePct(synergy.windTier)), BattleEffectIcon::Shadowless);
-    for (const auto& status : record.status.statuses)
-    {
-        const auto& catalog = statusCatalogEntry(status.kind);
-        const bool charges = catalog.quantity == StatusQuantityModel::TriggerCharges
-            || catalog.quantity == StatusQuantityModel::DamageBlockCharges;
-        const auto counter = statusQuantityCounter(catalog.quantity);
-        const bool injury = status.kind == BattleStatusKind::InternalInjury;
-        rows.push_back({.name = std::string(catalog.label),
-            .value = std::string(catalog.detail),
-            .quantity = counter.empty() ? std::string{} : std::format("{}{}", status.stacks, counter),
-            .remainingFrames = status.remainingFrames > 0 ? std::optional{status.remainingFrames} : std::nullopt,
-            .source = source(status.source.binding.ownerUnitId), .icon = battleInspectorStatusIcon(status.kind),
-            .negative = catalog.negative(), .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed :
-                charges || injury ? BattleEffectLifetime::Consumable : BattleEffectLifetime::Ongoing});
-    }
     const auto remaining = [&](const auto& modifier) -> std::optional<int>
     {
         return modifier.expiresFrameExclusive

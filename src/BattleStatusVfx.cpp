@@ -1,6 +1,7 @@
 #include "BattleStatusVfx.h"
 #include "ChessBattleEffectSemantics.h"
 #include "battle/BattleRuntimeUnitRecord.h"
+#include "battle/BattleDamageQueue.h"
 
 #include <algorithm>
 #include <cassert>
@@ -120,6 +121,41 @@ std::optional<BattleVfxSprite> BattleStatusVfx::Pulses::healing(int frame) const
     return pulseSprite(heal.clip, frame - heal.start);
 }
 
+void BattleStatusVfx::Pulses::contact(const BattleContactChange& change, int frame)
+{
+    using enum BattleContactChange::Kind;
+    switch (change.kind)
+    {
+    case Protected: trigger(BattleCommonVfx::StatusGuard, frame); break;
+    case Cleansed: trigger(BattleCommonVfx::CueCleanse, frame); break;
+    case Applied:
+        trigger(statusCatalogEntry(change.status).negative() ? BattleCommonVfx::StatusApplied
+            : change.status == BattleStatusKind::SwordGuard ? BattleCommonVfx::CueSword : BattleCommonVfx::CuePositive, frame);
+        break;
+    }
+}
+
+void BattleStatusVfx::Pulses::shieldChanged(int before, int after, int frame)
+{
+    if (after > before) trigger(BattleCommonVfx::StatusGuard, frame);
+    if (before > 0 && after == 0) trigger(BattleCommonVfx::StatusBreak, frame);
+}
+
+void BattleStatusVfx::Pulses::transition(const BattleStatusVfxUnit& before, const BattleStatusVfxUnit& after, int frame)
+{
+    for (size_t i = 0; i < after.marks.size(); ++i)
+    {
+        const auto kind = static_cast<BattleStatusKind>(i);
+        if (after.marks[i] > before.marks[i])
+            contact({after.unitId, BattleContactChange::Kind::Applied, kind}, frame);
+        if (!after.marks[i] && before.marks[i] && statusCatalogEntry(kind).negative())
+            trigger(BattleCommonVfx::StatusRemoved, frame);
+    }
+    shieldChanged(before.shield, after.shield, frame);
+    if (after.statusShield > before.statusShield || after.controlShield > before.controlShield)
+        trigger(BattleCommonVfx::StatusGuard, frame);
+}
+
 void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit> snapshots,
     std::span<const BattleLogEvent> events, std::span<const BattleVisualEvent> visualEvents)
 {
@@ -131,21 +167,7 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
         const auto [it, inserted] = units_.try_emplace(snapshot.unitId);
         auto& unit = it->second;
         if (!inserted && snapshot.alive)
-        {
-            for (size_t i = 0; i < snapshot.marks.size(); ++i)
-            {
-                const auto kind = static_cast<BattleStatusKind>(i);
-                if (snapshot.marks[i] > unit.current.marks[i])
-                    pulse(unit, statusCatalogEntry(kind).negative() ? BattleCommonVfx::StatusApplied
-                        : kind == BattleStatusKind::SwordGuard ? BattleCommonVfx::CueSword : BattleCommonVfx::CuePositive);
-                if (snapshot.marks[i] == 0 && unit.current.marks[i] > 0
-                    && statusCatalogEntry(kind).negative()) pulse(unit, BattleCommonVfx::StatusRemoved);
-            }
-            if (snapshot.shield > unit.current.shield || snapshot.statusShield > unit.current.statusShield
-                || snapshot.controlShield > unit.current.controlShield) pulse(unit, BattleCommonVfx::StatusGuard);
-            if (unit.current.shield > 0 && snapshot.shield == 0) pulse(unit, BattleCommonVfx::StatusBreak);
-            // Blocks and misses reuse existing hit presentation rather than stacking a large barrier on every charge spent.
-        }
+            unit.pulses.transition(unit.current, snapshot, frame);
         // A missing status melts in place. Only a natural expiry carries a fracture event.
         if (!snapshot.alive || snapshot.ice) unit.release.reset();
         else if (unit.current.ice)

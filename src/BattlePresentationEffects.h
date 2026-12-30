@@ -187,6 +187,11 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
         * std::clamp(float(effect.TotalFrame - effect.Frame) / fadeFrames, 0.0f, 1.0f));
 }
 
+inline float battleProjectileReveal(float distance, float bodyLength)
+{
+    return bodyLength > 0.f ? std::clamp(distance / bodyLength, 0.f, 1.f) : 1.f;
+}
+
 inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf head)
 {
     if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged) return 1;
@@ -200,8 +205,7 @@ inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf hea
     const float distance = offset.x * direction.x + offset.y * direction.y;
     const float bodyLength = effect.WugongVfx ? battleWugongBodyLength(*effect.WugongVfx)
         : effect.VisualEffectId == KysChess::VFX_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
-    if (bodyLength <= 0.0f) return 1.0f;
-    return std::clamp(distance / bodyLength, 0.0f, 1.0f);
+    return battleProjectileReveal(distance, bodyLength);
 }
 
 inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf position)
@@ -268,23 +272,29 @@ struct BattleProjectileShadow
     float opacity{};
 };
 
+inline std::optional<BattleProjectileShadow> battleProjectileShadow(const BattleVfxProfile& profile,
+    Pointf position, Pointf direction, float reveal, float alpha, float scale)
+{
+    // A solid shaft casts a lengthwise shadow. A cutting edge is wider across
+    // the direction of travel. Leave energy, chains and impact art shadowless.
+    const auto shape = profile.shadow;
+    if (profile.signature || shape == BattleVfxShadow::None) return {};
+    const bool shaft = shape == BattleVfxShadow::Shaft;
+    const float opacity = alpha * reveal * .32f;
+    if (opacity == 0) return {};
+    Pointf axis{direction.x, direction.y};
+    axis.normXYTo(1);
+    const float length = battleWugongBodyLength(profile) * reveal * scale;
+    const Pointf foot{position.x, position.y, 1};
+    return BattleProjectileShadow{foot - axis * (length * (shaft ? .50f : .30f)),
+        axis * (length * (shaft ? .60f : .38f)), Pointf{-axis.y, axis.x} * ((shaft ? 14.f : 28.f) * scale), opacity};
+}
+
 inline std::optional<BattleProjectileShadow> battleProjectileShadow(const BattleAttackEffect& effect)
 {
     if (!usesOrdinaryRangedArt(effect) || effect.WugongPhase != BattleVfxPhase::Flight) return {};
-    // A solid shaft casts a lengthwise shadow. A cutting edge is wider across
-    // the direction of travel. Leave energy, chains and impact art shadowless.
-    const auto shape = effect.WugongVfx->shadow;
-    if (shape == BattleVfxShadow::None) return {};
-    const bool shaft = shape == BattleVfxShadow::Shaft;
-    const float reveal = battleProjectileReveal(effect, effect.Pos);
-    const float opacity = battleAttackRenderAlpha(effect) / 255.f * reveal * .32f;
-    if (opacity == 0) return {};
-    Pointf axis{effect.RenderDirection.x, effect.RenderDirection.y};
-    axis.normXYTo(1);
-    const float length = battleWugongBodyLength(*effect.WugongVfx) * reveal;
-    const Pointf foot{effect.Pos.x, effect.Pos.y, 1};
-    return BattleProjectileShadow{foot - axis * (length * (shaft ? .50f : .30f)),
-        axis * (length * (shaft ? .60f : .38f)), Pointf{-axis.y, axis.x} * (shaft ? 14.f : 28.f), opacity};
+    return battleProjectileShadow(*effect.WugongVfx, effect.Pos, effect.RenderDirection,
+        battleProjectileReveal(effect, effect.Pos), battleAttackRenderAlpha(effect) / 255.f, 1.f);
 }
 
 inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf position)

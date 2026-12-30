@@ -58,6 +58,14 @@ public:
     void writeTerrainShades(std::vector<Color>& shades) const;
     Color spriteLight(Pointf position, Color color, bool combatRevealed = false) const;
     BattleSurfaceLight surfaceLight(Pointf position, bool ground = false) const;
+    // A billboard's horizontal axis may turn with the camera. Heights are relative to its anchor.
+    struct SpriteSurface
+    {
+        Pointf anchor, right{1, 0};
+        float minX{}, maxX{}, minZ{}, maxZ{};
+    };
+    bool lightsSprite(const SpriteSurface& surface) const;
+    Pointf prepareSpriteColumn(const SpriteSurface& surface, float x, ActorLightColumn& column) const;
     void prepareActorLightColumn(float x, float y, float minZ, float maxZ, ActorLightColumn& column) const;
     bool hasLightInBounds(Pointf minimum, Pointf maximum, bool ground = false) const;
     int textureSize() const { return cells_ + 1; }

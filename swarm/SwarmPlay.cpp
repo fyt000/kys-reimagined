@@ -247,7 +247,9 @@ private:
 
     static UiRect withBadges(UiRect box, const Battle::BattleRuntimeUnitRecord& unit)
     {
-        if (unit.shield || unit.status.statusShield || !unit.status.statuses.empty()) box.h += 31;
+        bool any{};
+        forEachBattleBadge(unit, [&](const auto&) { any = true; });
+        if (any) box.h += 31;
         return box;
     }
 
@@ -298,7 +300,7 @@ private:
         if (mouse_ || stick_)
         {
             const auto offset = pointer_ - origin_;
-            const Pointf aim{offset.x, offset.y / .76f};
+            const auto aim = Projection.world({offset.x, offset.y});
             if (lengthSquared(aim) > 10 * 10) return aim;
         }
         return {};
@@ -308,7 +310,7 @@ private:
     {
         if (!manualAim_ || mouse_ || stick_) return {};
         const auto cursor = PointerInput::instance().logicalPointerUiPosition();
-        const Pointf aim{cursor.x - 640.f, (cursor.y - 379.f) / .76f};
+        const auto aim = Projection.world({cursor.x, cursor.y}, {}, ViewCenter);
         return lengthSquared(aim) > 8.f * 8.f ? aim : Pointf{};
     }
 
@@ -358,7 +360,7 @@ private:
         {
             input_ = Input::Keyboard;
             mouse_ = true;
-            origin_ = {640, 379};
+            origin_ = {ViewCenter.x, ViewCenter.y};
             pointer_ = event.uiPosition;
             return PointerResult::Captured;
         }
@@ -421,7 +423,7 @@ private:
         const auto& trial = game_.trial();
         const auto marker = [&](Source source, Pointf position, const Landmark* site) {
             const auto world = project(position, pos);
-            const float dx = world.x - 640, dy = world.y - 379;
+            const float dx = world.x - ViewCenter.x, dy = world.y - ViewCenter.y;
             constexpr Table<Source, int> lift{0, 63, 95, 108, 62, 104, 115, 99, 116, 72, 105, 87, 95};
             auto p = world - Pointf{0, site ? float(lift[id(source)]) : 0.f};
             const bool edge = p.x < 30 || p.x > 1250 || p.y < 28 || p.y > 684;
@@ -432,7 +434,7 @@ private:
                 const bool discovery = site == survey || source == Source::Shrine;
                 if (site && (site != target || (fighting && !pin && !discovery) || trial.remaining)) return;
                 const float r = 1/std::max(std::abs(dx) / 592, std::abs(dy) / (dy < 0 ? 266 : 222));
-                p = {640 + dx*r, 379 + dy*r};
+                p = ViewCenter + Pointf{dx*r, dy*r};
             }
             const auto rightPanel = story_->getVisible() ? story_->bounds() : radar_->bounds();
             if (p.x < Vitals.x + Vitals.w + 24) p.y = std::max(p.y, Vitals.y + Vitals.h + 62.f);
@@ -480,20 +482,26 @@ private:
     {
         int edge = right ? anchor.x + anchor.w : anchor.x;
         const int y = anchor.y + anchor.h + 5;
-        const auto badge = [&](BattleEffectIcon icon, Color tint, int quantity) {
-            const auto digits = quantity ? std::to_string(quantity) : std::string{};
-            const int width = quantity ? 32 + displayTextAdvance(digits, 14) : 28;
+        int remaining = anchor.w;
+        int hidden{};
+        forEachBattleBadge(unit, [&](const BattlePieceBadge& badge) {
+            const auto digits = badge.amount ? std::to_string(badge.amount) : std::string{};
+            const int width = badge.amount ? 32 + displayTextAdvance(digits, 14) : 28;
+            if (width + 36 > remaining)
+            {
+                ++hidden;
+                return;
+            }
             const int x = right ? edge - width : edge;
+            const auto tint = badge.negative ? negative : badge.icon == BattleEffectIcon::Shield ? context
+                : badge.durationBudgetFrames ? exclusive : gold;
             panel({x, y, width, 26}, {20, 23, 25, 203});
-            asset("chess-status", int(icon), {x + 5, y + 4, 18, 18}, false, tint);
-            if (quantity) label(digits, 14, x + 26, y + 6, ink);
+            asset("chess-status", int(badge.icon), {x + 5, y + 4, 18, 18}, false, tint);
+            if (badge.amount) label(digits, 14, x + 26, y + 6, ink);
             edge += right ? -width - 3 : width + 3;
-        };
-        if (unit.shield) badge(BattleEffectIcon::Shield, context, unit.shield);
-        if (unit.status.statusShield) badge(BattleEffectIcon::DamageBlock, exclusive, 0);
-        for (const auto& effect : unit.status.statuses)
-            badge(battleInspectorStatusIcon(effect.kind), Battle::isNegativeBattleStatus(effect.kind) ? negative : gold,
-                effect.stacks > 1 ? effect.stacks : 0);
+            remaining -= width + 3;
+        });
+        if (hidden) centered(std::format("+{}", hidden), 14, {right ? edge - 33 : edge, y, 33, 26}, ink);
     }
 
     void encounter(const Combat& f, const Enemy* enemy)
@@ -682,7 +690,7 @@ private:
             label(siteName(target.source), 16, radar.x + 49, radar.y + 14, ink);
             centered(std::format("{} 丈", distanceTo(target.position, f.player.position)), 15,
                 {radar.x + 102, radar.y + 10, 54, 24}, context);
-            heading({radar.x + 174.f, radar.y + 22.f}, {delta.x, delta.y*.76f}, 18, context);
+            heading({radar.x + 174.f, radar.y + 22.f}, Projection.screen(delta), 18, context);
         }
         if (story_->getVisible())
         {

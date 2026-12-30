@@ -454,7 +454,7 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
     jitter_ = {};
     if (paperView)
     {
-        if (battle_map_.ensurePaperEarthTexture(render_center_x_, render_center_y_))
+        if (battle_map_.ensurePaperEarthTexture())
         {
             paper_renderer_.invalidateGroundCache();
         }
@@ -469,7 +469,7 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
     }
     else
     {
-        if (battle_map_.ensureClassicEarthTexture(render_center_x_, render_center_y_))
+        if (battle_map_.ensureClassicEarthTexture())
         {
             classic_renderer_.invalidateBuildings();
         }
@@ -948,7 +948,7 @@ void BattleSceneHades::beginPreview()
     render_center_y_ /= 2;
     view_width_region_ = render_center_x_ / TILE_W / 2 + 3;
     view_sum_region_ = render_center_y_ / TILE_H + 2;
-    battle_map_.makeEarthTexture(render_center_x_, render_center_y_, active_paper_battle_view_);
+    battle_map_.makeEarthTexture(active_paper_battle_view_);
     if (active_paper_battle_view_ && !Engine::getInstance()->getTexture("earth_base"))
     {
         active_paper_battle_view_ = false;
