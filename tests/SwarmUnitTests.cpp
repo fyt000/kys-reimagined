@@ -2318,10 +2318,13 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
         while (f.frame < guard->durationFrames) step();
         CHECK_FALSE(f.player.cues.primary(f.frame));
         CHECK_FALSE(f.wound(10));
+        CHECK(f.player.lastHpLoss == 0);
         CHECK(hero.shield > 0);
         CHECK_FALSE(f.player.cues.primary(f.frame));
         advanceWhile([&] { return hero.invincible; }, hero.invincible, step);
+        const int before = hero.vitals.hp;
         CHECK(f.wound(45));
+        CHECK(f.player.lastHpLoss == before - hero.vitals.hp);
         const auto broken = f.player.cues.primary(f.frame);
         REQUIRE(broken);
         CHECK(broken->clip == BattleCommonVfx::StatusBreak);

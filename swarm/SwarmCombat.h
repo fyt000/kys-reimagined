@@ -47,6 +47,7 @@ struct Player
     int borrowedPower{};
     bool borrowedThisDash{};
     int lastWound{};
+    int lastHpLoss{};
     int lastCast = -100;
     Art casting{};
     bool revived{};

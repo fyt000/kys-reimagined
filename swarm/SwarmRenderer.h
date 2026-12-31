@@ -175,7 +175,7 @@ private:
     void pickups(const Combat& fight);
     void attacks(const Combat& fight);
     void damageNumbers(const Combat& fight);
-    void drawMarkers();
+    void drawMarkers(const Combat& f);
     void enemyShots(const Combat& fight);
     void atmosphere(const Combat& fight);
     float effectOpacity(Art art, Pointf position, bool flight) const;

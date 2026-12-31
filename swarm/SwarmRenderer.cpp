@@ -1655,7 +1655,8 @@ void Renderer::prepareActors(const Combat& f)
     const auto& skill = returning ? assets_.counter(f.wave->move) : assets_.technique(player.casting);
     const auto facing = returning ? f.wave->forward : player.facing;
     const auto actor = heroFighter.pose(facing, phase < 1 ? phase : -1, phase < 1 ? skill.style : -1);
-    const Color tint = player.unit->invincible
+    const Color tint = player.lastWound && f.frame - player.lastWound < 8 ? Color{255, 85, 75, 255}
+        : player.unit->invincible
         ? fade({221, 236, 232, 255}, .85f + .13f * std::cos(frame_ * .51f)) : White;
     const float lift = player.dash ? 7.f : phase < 1 ? 0.f : 2.2f * std::abs(std::sin(stride * .066f));
     auto& hero = sprites_.emplace_back(Sprite{.texture = actor.sprite, .foot = mid, .scale = FighterScale * actor.scale,
@@ -1663,7 +1664,7 @@ void Renderer::prepareActors(const Combat& f)
     hero.cues = &player.cues;
     hero.cueScale = FighterScale;
     if (phase >= 1 && !player.dash) step(hero, player.heading, stride, 1);
-    marker_ = mid - Pointf{0, 69 + oscillate(frame_) * 4 + hero.lift};
+    marker_ = mid - Pointf{0, 69};
     BattleSceneRenderMath::sortClassicSprites(sprites_, &Sprite::foot, &Sprite::fallen);
 }
 
@@ -1736,7 +1737,7 @@ void Renderer::drawSprites(int frame)
     }
 }
 
-void Renderer::drawMarkers()
+void Renderer::drawMarkers(const Combat& f)
 {
     for (const auto& bar : bars_)
     {
@@ -1744,6 +1745,23 @@ void Renderer::drawMarkers()
         line(start, start + Pointf{56, 0}, 6, {28, 22, 17, 235});
         line(start, start + Pointf{56.f * bar.fraction, 0}, 3, bar.invincible ? Gold : ChessUiStyle::enemyHealth);
     }
+    const auto& player = f.player;
+    const auto& life = player.unit->vitals;
+    const int age = f.frame - player.lastWound;
+    const bool hit = player.lastWound && age < 24;
+    const auto start = marker_ - Pointf{36, 15};
+    const auto end = start + Pointf{72, 0};
+    const float hp = std::clamp(float(life.hp) / life.maxHp, 0.f, 1.f);
+    const auto current = start + Pointf{72 * hp, 0};
+    line(start - Pointf{2, 0}, end + Pointf{2, 0}, 12, {23, 16, 14, 255});
+    if (hit) line(start - Pointf{1, 0}, end + Pointf{1, 0}, 10, fade(Danger, 1 - age / 24.f));
+    line(start, end, 8, {68, 33, 31, 255});
+    if (hit && player.lastHpLoss)
+    {
+        const float lost = std::min(1 - hp, float(player.lastHpLoss) / life.maxHp);
+        line(current, current + Pointf{72 * lost, 0}, 8, fade(White, (24 - age) / 14.f));
+    }
+    line(start, current, 8, hp < .25f ? ChessUiStyle::enemyHealth : ChessUiStyle::allyHealth);
     const auto marker = marker_;
     for (float side : {-1.f, 1.f})
     {
@@ -1967,7 +1985,8 @@ void Renderer::damageNumbers(const Combat& f)
             for (const auto& bar : bars_)
                 if (bar.serial == text.FollowUnitId) p = bar.center - Pointf{0, 26};
             p.y -= sample_.tick(text.Frame) * .85f;
-            if (!visible(p, -16) || (std::abs(p.x - marker_.x) < 42 && std::abs(p.y - 333) < 54)) continue;
+            if (!visible(p, -16) || (std::abs(p.x - marker_.x) < 60 &&
+                p.y > marker_.y - 26 && p.y < marker_.y + 96)) continue;
             if (std::ranges::any_of(bars_, [&](const auto& bar) {
                 return std::abs(p.x - bar.center.x) < 56 && std::abs(p.y + 8 - bar.center.y) < 16;
             })) continue;
@@ -2203,7 +2222,7 @@ void Renderer::draw(const Game& game, FrameSample sample, bool reduced)
     enemyShots(f);
     atmosphere(f);
     damageNumbers(f);
-    drawMarkers();
+    drawMarkers(f);
     batch_.flush();
 }
 } // namespace KysChess::Swarm

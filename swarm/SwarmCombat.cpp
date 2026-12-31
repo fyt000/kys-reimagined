@@ -524,6 +524,7 @@ bool Combat::receiveWound(const Battle::BattleContactDamage& hit)
     if (build.form(Art::Blood) == Form::First && belowPercent(hero.vitals.hp, hero.vitals.maxHp, Balance::LowLife))
         bloodOath_ = true;
     player.lastWound = frame;
+    player.lastHpLoss = damage.recoverySucceeded ? 0 : damage.finalHpDamage;
     feedback.shake = std::max(feedback.shake, 7.f);
     if (expedition.hero == Hero::Simpleton && frame >= heroCooldown_) pendingShift_ = true;
     if (damage.recoverySucceeded)
