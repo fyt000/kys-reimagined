@@ -1044,12 +1044,25 @@ private:
         }
     }
 
-    void drawTopmostOverlay() override { drawHoverPreview(); }
+    const OutcomeStyle style_ = outcomeStyle(game_.outcome());
+    const double opened_ = Engine::getTicks();
+
+    void drawTopmostOverlay() override
+    {
+        const double elapsed = Engine::getTicks() - opened_;
+        if (game_.outcome() != Outcome::Retreat && elapsed < 260)
+        {
+            auto veil = style_.wash;
+            veil.a = uint8_t(255 * (1 - elapsed / 260));
+            fill({0, 0, 1280, 720}, veil);
+        }
+        drawHoverPreview();
+    }
     void drawBackground() override
     {
         drawBackdrop();
         // Dim the painting before both acrylic panels sample it.
-        Engine::getInstance()->fillColor({10, 15, 18, 156}, 0, 0, -1, -1);
+        Engine::getInstance()->fillColor(style_.wash, 0, 0, -1, -1);
     }
 
     void draw() override
@@ -1058,8 +1071,7 @@ private:
         const auto& run = f.expedition;
         const auto& record = f.record;
         const bool victory = game_.outcome() == Outcome::Victory;
-        label(victory ? "破卷歸來" : game_.outcome() == Outcome::Retreat ? "暫別江湖" : "夢斷江湖",
-            34, 94, 43, victory ? gold : ink);
+        label(style_.title, 34, 94, 43, style_.accent);
         label(std::format("{}   ·   {}   ·   {}   ·   {} 級", Stages[id(run.stage)].name,
             Tiers[id(run.tier)].name, Heroes[id(run.hero)].name, f.player.level), 20, 298, 54, ink);
         label(std::format("卷號  {:08X}", run.seed), 17, 1004, 57, muted);

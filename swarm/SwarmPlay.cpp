@@ -93,6 +93,17 @@ public:
 
     Art selectedArt() const { return selectedArt_; }
 
+    UiTask<> showOutcome(UiFlow& ui)
+    {
+        auto background = ui.openWithoutInput(*this);
+        const double start = Engine::getTicks();
+        do
+        {
+            co_await ui.nextDisplayFrame();
+            ending_ = float((Engine::getTicks() - start) / 1050.);
+        } while (ending_ < 1.f);
+    }
+
     void updateMusic(int second) const
     {
         for (const auto& cue : music_)
@@ -799,8 +810,47 @@ private:
         }
     }
 
+    float ending_{};
+
+    void drawOutcome() const
+    {
+        const auto style = outcomeStyle(game_.outcome());
+        const int direction = game_.outcome() == Outcome::Victory ? -1 : 1;
+        auto* ui = UIRenderer::getInstance();
+        const float reveal = std::min(1.f, ending_ * 4);
+        const float ease = reveal * (2 - reveal);
+        auto wash = style.wash;
+        wash.a = uint8_t(ease * (190 - 70 * ending_));
+        ui->fillColor(wash, 0, 0, 1280, 720);
+
+        const int y = 243 + int(direction * (ending_ * 18 - 12));
+        const int reach = int(225 * ease);
+        auto light = style.accent;
+        light.a = uint8_t(220 * ease);
+        for (int side : {-1, 1})
+        {
+            const int x = 640 + side * 135;
+            ui->fillColor(light, side < 0 ? x - reach : x, y, reach, 1);
+            ui->fillRoundedRect(light, x - 3, y - 3, 6, 6, 3);
+        }
+        for (int i = 0; i < 52; ++i)
+        {
+            const int x = 180 + i * 337 % 920 + int(12 * std::sin(i + ending_ * 4));
+            const int py = 150 + i * 73 % 180 + direction * int(ending_ * (52 + i * 31 % 125));
+            light.a = uint8_t(ease * (80 + i * 47 % 170));
+            const int size = 2 + i % 4;
+            ui->fillRoundedRect(light, x, py, size, size, size / 2);
+        }
+        const int left = 640 - displayTextAdvance(style.title, 52) / 2;
+        ui->drawText(style.title, 52, left, y - 23, {10, 12, 12, 255}, uint8_t(240 * ease));
+        ui->drawText(style.title, 52, left, y - 26, style.accent, uint8_t(255 * ease));
+        wash.a = uint8_t(255 * std::max(0.f, (ending_ - .75f) * 4));
+        ui->fillColor(wash, 0, 0, 1280, 720);
+    }
+
     void draw() override
     {
+        if (game_.outcome() != Outcome::Playing) return drawOutcome();
         const auto& f = game_.fight();
         const auto* enemy = game_.duel();
         markers(f, enemy != nullptr);
@@ -921,5 +971,6 @@ UiTask<> play(UiFlow& ui, Game& game, const Assets& assets, FrameBudget& budget)
             playChessUpgradeSound();
         }
     }
+    if (game.outcome() != Outcome::Retreat) co_await arena.showOutcome(ui);
 }
 } // namespace KysChess::Swarm

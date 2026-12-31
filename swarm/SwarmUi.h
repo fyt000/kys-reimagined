@@ -11,6 +11,18 @@ namespace KysChess { enum class PanelTextTone; }
 namespace KysChess::Swarm
 {
 std::string duration(int seconds);
+struct OutcomeStyle
+{
+    const char* title;
+    Color accent;
+    Color wash;
+};
+inline OutcomeStyle outcomeStyle(Outcome result)
+{
+    if (result == Outcome::Victory) return {"破卷歸來", {146, 246, 188, 255}, {5, 68, 49, 164}};
+    if (result == Outcome::Defeat) return {"夢斷江湖", {255, 150, 129, 255}, {85, 13, 22, 164}};
+    return {"暫別江湖", ChessUiStyle::ink, {10, 15, 18, 156}};
+}
 inline ChessSelectionImage skillImage(const ChessMagicDefinition& skill) { return {"chess-magic-icons", skill.IconID}; }
 inline ChessSelectionImage itemImage(const ChessItemDefinition& item) { return {"item", item.iconId}; }
 inline void drawImage(std::string_view group, int id, UiRect box, std::optional<Color> tint = {})
