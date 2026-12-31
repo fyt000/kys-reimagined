@@ -1886,15 +1886,21 @@ void Renderer::attacks(const Combat& f)
         const auto position = f.bellPosition(i, sample_);
         if (!sight_.visible(position)) continue;
         const auto p = project(position, camera_) - Pointf{0, 20};
-        const auto prev = project(f.bellPosition(i, {std::max(0.f, sample_.phase - .7f)}), camera_) - Pointf{0, 20};
-        if (lengthSquared(p - prev) > 1.f)
-            taper(p, p + (prev - p) * 3.5f, 3.5f, .4f, fade(Shades[id(Art::Bell)], .52f), fade(Shades[id(Art::Bell)], 0.f));
+        // The orbit is a persistent contact weapon. Keep its head visible even
+        // when nearby projectiles fade, and trail the cord along the tangent.
+        const auto tangent = perpendicular(position - sample_.position(f.player)) * (i < n ? 1.f : -1.f);
+        const auto forward = direction(Projection.screen(tangent));
+        const auto gold = shade(Art::Bell);
+        taper(p, p - forward * 36.f, 5.f, .4f, fade(gold, .85f), fade(gold, 0.f));
+        ellipse(p, 15, 15, fade(gold, 0.f), gold, 20);
+        ellipse(p, 6, 6, {183, 100, 20, 255}, White, 16);
+        ellipse(p, 4, 4, gold, White, 16);
         const auto& bell = assets_.technique(Art::Bell);
         if (!bell.group) continue;
         const auto& clip = bell.profile->flight;
         const int index = battleVfxFrame(clip, BattleVfxPhase::Flight, (f.frame % 24) * clip.count / 24.f, clip.count);
         if (index >= 0) drawBattleVfxSpriteTexture(bell.group->group_[index]->atGameScale(), clip.scale, clip.alpha,
-            p, .52f, 0, 1, effectOpacity(Art::Bell, p, true), &batch_);
+            p - forward * 24.f, 1.2f, angleOf(tangent), 1, 1.f, &batch_);
     }
     for (const auto& effect : f.effects)
     {
