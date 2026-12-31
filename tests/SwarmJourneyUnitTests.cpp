@@ -1833,11 +1833,12 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
         CHECK(f.player.damage[id(Art::Taiji)] > 2 * opening);
         CHECK(f.player.unit->vitals.hp == 76);
     }
-    SECTION("A charged sun beam crosses the elite and detonates along its path, movement breaks the charge")
+    SECTION("A cursor-aimed charged sun beam crosses the elite and detonates along its path, movement breaks the charge")
     {
         learn(Art::Sun, Form::Second);
         enemies = {testTarget(f, 1, {0, 80}), testTarget(f, 2, {320, 0}), testTarget(f, 3, {430, 0})};
         enemies[1].kind = Kind::Elite;
+        f.manualAim = enemies[1].position - f.player.position;
         advance(ticks(.5f)-1);
         CHECK(f.player.damage[id(Art::Sun)] == 0);
         advance(1);

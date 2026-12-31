@@ -2627,6 +2627,30 @@ TEST_CASE("Swarm cross-art combos, trajectories, homing and manual aim visibly c
         CHECK(spawnedNeedle);
         CHECK(f.player.damage[id(Art::Venom)] > 0);
     }
+    SECTION("Thunder chooses the nearest enemy to the hero or cursor within cast range")
+    {
+        TestCombat f({.hero = Hero::Prince});
+        f.build.take({Gift::Technique, id(Art::Thunder), 1});
+        f.player.cooldown.fill(ticks(60));
+        f.player.cooldown[id(Art::Thunder)] = 0;
+        f.spawn({.position = {80, 0}, .serial = 1, .radius = 12}, 5000);
+        f.spawn({.position = {0, 180}, .serial = 2, .kind = Kind::Elite, .radius = 12}, 5000);
+        f.spawn({.position = {0, 1500}, .serial = 3, .radius = 12}, 5000);
+        f.crowd.index({});
+        SECTION("A distant elite does not override proximity")
+        {
+            f.advance();
+            CHECK(f.player.facing.x > .99f);
+        }
+        SECTION("An out-of-range cursor selects the closest reachable enemy")
+        {
+            f.manualAim = {0, 1500};
+            f.advance();
+            CHECK(f.player.facing.y > .99f);
+            CHECK(f.crowd.enemies[1].unit->vitals.hp < 5000);
+            CHECK(f.crowd.enemies[2].unit->vitals.hp == 5000);
+        }
+    }
     SECTION("Manual aim overrides nearest enemy direction")
     {
         TestCombat f({.hero = Hero::Prince});

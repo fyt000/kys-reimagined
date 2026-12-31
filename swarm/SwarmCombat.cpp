@@ -93,17 +93,18 @@ Pointf Crowd::separation(int index) const
     return force;
 }
 
-Enemy* Crowd::nearest(Pointf position, float range, bool preferStrong)
+Enemy* Crowd::nearest(Pointf position, float range, bool preferStrong, Pointf aimOffset)
 {
-    float best = range * range;
+    float best{};
+    const auto focus = position + aimOffset;
     Enemy* target{};
     for (auto& enemy : enemies)
     {
         if (enemy.unit->vitals.hp <= 0) continue;
-        float d2 = lengthSquared(position - enemy.position);
-        if (d2 > range * range) continue;
+        if (lengthSquared(position - enemy.position) > range * range) continue;
+        float d2 = lengthSquared(focus - enemy.position);
         if (preferStrong && enemy.strong()) d2 -= range * range;
-        if (d2 < best)
+        if (!target || d2 < best)
         {
             target = &enemy;
             best = d2;
@@ -466,9 +467,7 @@ bool Combat::wound(int damage, Counter source, BattleStatusKind affliction)
             {
                 heroBuffUntil_ = frame + ticks(2.f);
                 const int boltPower = 24 + player.level * 2;
-                const auto* nearest = crowd.nearest(player.position, 520, true);
-                Pointf aim = nearest ? direction(nearest->position - player.position) : player.heading;
-                if (!aim.x && !aim.y) aim = player.heading;
+                const auto aim = attackDirection(520);
                 for (int i : {-1, 0, 1})
                 {
                     auto shot = aim;
@@ -1461,13 +1460,20 @@ void Combat::castVenom(Enemy& target, Pointf aim, const Cast& cast)
         ground(spot, radius, art, damage, ticks(2.9f), cast);
 }
 
+Pointf Combat::attackDirection(float range)
+{
+    if (lengthSquared(manualAim) > .001f) return direction(manualAim);
+    const auto* target = crowd.nearest(player.position, range);
+    if (target && lengthSquared(target->position - player.position) > .001f)
+        return direction(target->position - player.position);
+    return player.heading;
+}
+
 void Combat::dischargeSwords(int count)
 {
     if (!count) return;
     swords_ -= count;
-    auto* target = crowd.nearest(player.position, 580, true);
-    auto aim = target ? direction(target->position - player.position) : player.heading;
-    if (!aim.x && !aim.y) aim = player.heading;
+    const auto aim = attackDirection(580);
     const auto cast = followUp(Art::Swords);
     const bool back = build.evolved(Art::Swords);
     for (int i = 0; i < count; ++i)
@@ -3336,8 +3342,8 @@ void Combat::advance()
         if (art == Art::Sun && ((build.form(art) == Form::Second && sunCharge() < 1)
             || (sunOrigin_ && player.dash))) continue;
         const float range = castRange(art);
-        const bool preferStrong = art == Art::Thunder || art == Art::Dragon || art == Art::Sun;
-        auto* target = crowd.nearest(player.position, range, preferStrong);
+        const auto selectTarget = [&] { return crowd.nearest(player.position, range, false, manualAim); };
+        auto* target = selectTarget();
         if (!target)
         {
             delay = 4;
@@ -3348,7 +3354,7 @@ void Combat::advance()
         // victim. It cannot recursively advance either attack counter.
         if (build.has(Relic::Twins) && ++twinCasts_ % 4 == 0)
         {
-            if (auto* next = crowd.nearest(player.position, range, preferStrong))
+            if (auto* next = selectTarget())
             {
                 cast(art, *next, range);
                 ++record.twinProcs;
@@ -3356,7 +3362,7 @@ void Combat::advance()
         }
         if (expedition.hero == Hero::Imp && ++heroCounter_ % 3 == 0)
         {
-            if (auto* next = crowd.nearest(player.position, range, preferStrong))
+            if (auto* next = selectTarget())
             {
                 cast(art, *next, range);
                 ++record.twinProcs;

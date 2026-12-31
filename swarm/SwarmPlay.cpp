@@ -67,8 +67,10 @@ public:
         guardBtn_->onClick([this] { guard_ = true; });
         counter_ = addChild<UiRegion>(CounterArea);
         counter_->onClick([this] { requestCounter(); });
-        aimToggle_ = addChild<UiRegion>(AimArea);
-        aimToggle_->onClick([this] { manualAim_ = !manualAim_; });
+        nearestAim_ = addChild<UiRegion>(NearestArea);
+        cursorAim_ = addChild<UiRegion>(CursorArea);
+        nearestAim_->onClick([this] { manualAim_ = false; });
+        cursorAim_->onClick([this] { manualAim_ = true; });
         onShortcut(SDLK_TAB, [this] { manualAim_ = !manualAim_; });
         onShortcut(SDLK_M, resultAction(Break::Map));
         onShortcut(SDL_GAMEPAD_BUTTON_BACK, resultAction(Break::Map));
@@ -205,7 +207,9 @@ private:
     static constexpr UiRect CounterArea{Actions.x, Actions.y, 106, Actions.h};
     static constexpr UiRect GuardArea{Actions.x + 106, Actions.y, 106, Actions.h};
     static constexpr UiRect DashArea{Actions.x + 212, Actions.y, 106, Actions.h};
-    static constexpr UiRect AimArea{Right - 148, Actions.y - 34, 148, 28};
+    static constexpr UiRect AimArea{Actions.x, Actions.y - 36, Actions.w, 30};
+    static constexpr UiRect NearestArea{AimArea.x, AimArea.y, AimArea.w / 2, AimArea.h};
+    static constexpr UiRect CursorArea{AimArea.x + NearestArea.w, AimArea.y, NearestArea.w, AimArea.h};
     Game& game_;
     const Assets& assets_;
     FrameBudget& budget_;
@@ -240,7 +244,8 @@ private:
     UiRegion* leap_{};
     UiRegion* guardBtn_{};
     UiRegion* counter_{};
-    UiRegion* aimToggle_{};
+    UiRegion* nearestAim_{};
+    UiRegion* cursorAim_{};
 
     // The chess acrylic layer reuses one blurred world image across all panels.
     // Keep the flat tint on software and whenever adaptive detail drops.
@@ -319,7 +324,7 @@ private:
 
     Pointf manualAimVector() const
     {
-        if (!manualAim_ || mouse_ || stick_) return {};
+        if (!manualAim_ || stick_) return {};
         const auto cursor = PointerInput::instance().logicalPointerUiPosition();
         const auto aim = Projection.world({cursor.x, cursor.y}, {}, ViewCenter);
         return lengthSquared(aim) > 8.f * 8.f ? aim : Pointf{};
@@ -404,7 +409,7 @@ private:
             else if (DashArea.contains(event.uiPosition)) dash_ = true;
             else if (GuardArea.contains(event.uiPosition)) guard_ = true;
             else if (CounterArea.contains(event.uiPosition)) requestCounter();
-            else if (AimArea.contains(event.uiPosition)) manualAim_ = !manualAim_;
+            else if (AimArea.contains(event.uiPosition)) manualAim_ = CursorArea.contains(event.uiPosition);
             else if (!stick_)
             {
                 stick_ = event.contact();
@@ -666,11 +671,20 @@ private:
                 1.f - float(p.dashDelay)/f.build.stats().dashDelay, gold);
 
         hudPanel(AimArea);
-        highlight(aimToggle_);
-        const Color aimTint = manualAim_ ? gold : muted;
-        symbol(Icon::RangedStrike, {AimArea.x + 8, AimArea.y + 5, 18, 18}, aimTint);
-        label(manualAim_ ? "游標瞄準" : "自動索敵", 14, AimArea.x + 31, AimArea.y + 7, manualAim_ ? gold : ink);
-        if (input_ == Input::Keyboard) alignRight("Tab", 13, AimArea.x + AimArea.w - 8, AimArea.y + 7, muted);
+        ui->fillColor(line, CursorArea.x, AimArea.y + 5, 1, AimArea.h - 10);
+        const auto mode = [&](UiRegion* region, const char* name, bool selected) {
+            const auto box = region->bounds();
+            highlight(region);
+            if (selected)
+            {
+                symbol(Icon::RangedStrike, {box.x + 13, box.y + 6, 18, 18}, gold);
+                ui->fillColor(gold, box.x + 10, box.y + box.h - 3, box.w - 20, 2);
+            }
+            else if (input_ == Input::Keyboard) alignRight("Tab", 13, box.x + box.w - 10, box.y + 8, muted);
+            label(name, 15, box.x + 42, box.y + 7, selected ? gold : ink);
+        };
+        mode(nearestAim_, "攻擊最近", !manualAim_);
+        mode(cursorAim_, "鎖定滑鼠", manualAim_);
     }
 
     void navigation(const Combat& f)
@@ -748,10 +762,11 @@ private:
         if (guardBtn_->interaction().hovered)
             return preview(GuardArea, "化勁護體", percentageText<"立即凝結真氣護盾並消去近身飛矢。開盾前 0.28 秒受擊可觸發「完美化勁」：免傷、震暈四周、回氣時間 -#%，並直接借招！", Balance::ParryCooldown>.data(),
                 context, keyboard ? "E 或滑鼠右鍵" : input_ == Input::Gamepad ? "左肩鍵" : "");
-        if (aimToggle_->interaction().hovered)
-            return preview(AimArea, manualAim_ ? "游標瞄準（手動）" : "自動索敵（預設）",
-                "開啟游標瞄準後，劍氣、指勁、掌浪與刀弧將朝滑鼠方向施放，便於開路或集火領隊。",
-                gold, keyboard ? "按 Tab 切換" : "點選切換");
+        if (nearestAim_->interaction().hovered)
+            return preview(NearestArea, "攻擊最近", "自動攻擊射程內離你最近的敵人。", gold, keyboard ? "按 Tab 切換" : "");
+        if (cursorAim_->interaction().hovered)
+            return preview(CursorArea, "鎖定滑鼠", "朝游標方向自動出招。需要指定敵人的招式會選擇射程內最靠近游標的敵人。",
+                gold, keyboard ? "按 Tab 切換" : "");
         if (counter_->interaction().hovered)
         {
             const auto held = f.player.held;
@@ -937,7 +952,7 @@ private:
             const int x = int(origin_.x + delta.x * scale), y = int(origin_.y + delta.y * scale);
             UIRenderer::getInstance()->fillRoundedRect(gold, x - 16, y - 16, 32, 32, 16);
         }
-        if (manualAim_ && !stick_ && !mouse_ && pointerOver())
+        if (manualAim_ && !stick_ && pointerOver())
         {
             const auto c = PointerInput::instance().logicalPointerUiPosition();
             auto* ui = UIRenderer::getInstance();

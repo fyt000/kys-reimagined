@@ -315,7 +315,7 @@ public:
                     if (enemy.unit->vitals.hp > 0 && lengthSquared(center - enemy.position) <= r * r) visit(enemy);
                 }
     }
-    Enemy* nearest(Pointf position, float range, bool preferStrong = false);
+    Enemy* nearest(Pointf position, float range, bool preferStrong = false, Pointf aimOffset = {});
 
 private:
     static constexpr int MaxRadius = 36;
@@ -494,6 +494,7 @@ private:
     Cast followUp(Art art);
     int powerOf(Art art) const;
     void lineStrike(Pointf a, Pointf b, float width, Art art, int power, const Cast& cast);
+    Pointf attackDirection(float range);
     void dischargeSwords(int count);
     void releaseLotus(int layers);
     void releaseThunder(bool perfect);
