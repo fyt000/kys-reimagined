@@ -2637,7 +2637,7 @@ TEST_CASE("Swarm cross-art combos, trajectories, homing and manual aim visibly c
         f.player.cooldown.fill(ticks(60));
         f.player.cooldown[id(Art::Thunder)] = 0;
         f.spawn({.position = {80, 0}, .serial = 1, .radius = 12}, 5000);
-        f.spawn({.position = {0, 180}, .serial = 2, .kind = Kind::Elite, .radius = 12}, 5000);
+        f.spawn({.position = {0, 180}, .serial = 2, .kind = Kind::Elite, .radius = 12, .sect = Sect::Venoms}, 5000);
         f.spawn({.position = {0, 1500}, .serial = 3, .radius = 12}, 5000);
         f.crowd.index({});
         SECTION("A distant elite does not override proximity")
