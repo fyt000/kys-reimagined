@@ -11,6 +11,7 @@
 #include "SwarmPause.h"
 #include "SwarmPlay.h"
 #include "SwarmPerformance.h"
+#include "SwarmRenderer.h"
 #include "SystemSettings.h"
 #include "UiControls.h"
 #include "UiRegion.h"
@@ -21,6 +22,37 @@
 
 using namespace KysChess::Swarm;
 using namespace UiTests;
+
+TEST_CASE("SWARM camera shake ignores routine hits and eases back on display time", "[swarm][ui]")
+{
+    CameraShake shake;
+    shake.add(4.8f);
+    CHECK(shake.offset(0, true).norm() == 0);
+    CHECK(shake.offset(90, true).norm() == 0);
+
+    shake.add(12);
+    shake.add(7);
+    CHECK(shake.offset(100, true).norm() == 0);
+    CHECK(shake.offset(101, true).norm() < .01f);
+    auto sparse = shake;
+    for (int ms = 102; ms < 190; ++ms)
+    {
+        shake.add(12);
+        CHECK(shake.offset(ms, true).norm() <= 2.5f);
+    }
+    const auto peak = shake.offset(190, true);
+    CHECK(peak.norm() == 2.5f);
+    CHECK((peak - sparse.offset(190, true)).norm() == 0);
+    CHECK(shake.offset(279, true).norm() < .01f);
+    CHECK(shake.offset(280, true).norm() == 0);
+
+    sparse.add(12);
+    CHECK(sparse.offset(200, false).norm() == 0);
+    CHECK(sparse.offset(220, true).norm() == 0);
+    sparse.add(12);
+    CHECK(sparse.offset(300, false).norm() == 0);
+    CHECK(sparse.offset(390, true).norm() == 0);
+}
 
 TEST_CASE("Swarm HUD ignores hit grace and reserves the count only for real overflow", "[swarm][ui]")
 {
@@ -107,7 +139,7 @@ T* findControl(Widget& view, std::string_view prefix = {})
 }
 }
 
-TEST_CASE_METHOD(MemoryUi, "SWARM pause previews music independently and cancels without resuming", "[swarm][ui][settings]")
+TEST_CASE_METHOD(MemoryUi, "SWARM pause previews shake and music and cancels without resuming", "[swarm][ui][settings]")
 {
     UiTestDrawing drawing;
     FrameBudget budget(144);
@@ -125,7 +157,12 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause previews music independently and cancels
             tap(view, opener->bounds().center());
             break;
         case 1:
+            tap(view, view.getChild(1)->bounds().center());
+            break;
+        case 2:
         {
+            CHECK(settings.data().swarmScreenShake != original.swarmScreenShake);
+            CHECK(settings.data().battleFogOfWar == original.battleFogOfWar);
             std::vector<UiRect> sliders;
             for (const auto& child : view.children())
                 if (dynamic_cast<UiSlider*>(child.get())) sliders.push_back(child->bounds());
@@ -139,7 +176,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause previews music independently and cancels
             key(view, SDLK_ESCAPE);
             break;
         }
-        case 2:
+        case 3:
             CHECK(settings.data() == original);
             CHECK(view.focusedChild() == opener);
             gamepad(view, SDL_GAMEPAD_BUTTON_START);
@@ -148,7 +185,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause previews music independently and cancels
         }
     };
     run(pauseRun(ui, game, budget));
-    CHECK(step == 3);
+    CHECK(step == 4);
     CHECK(game.fight().frame == 0);
     CHECK(game.outcome() == Outcome::Playing);
 }
@@ -746,8 +783,14 @@ TEST_CASE_METHOD(MemoryUi, "SWARM only reveals a hidden link once the correspond
     run(inspectKit(ui, fight, {Section::Arts,id(Art::Fist)}));
 }
 
-TEST_CASE_METHOD(MemoryUi, "SWARM reward screen ignores Space bar and supports Banish and Skip", "[swarm][ui]")
+TEST_CASE_METHOD(MemoryUi, "SWARM rewards ignore movement and keyboard confirmation but allow explicit shortcuts", "[swarm][ui]")
 {
+    struct GuardClock : Engine::FrameSink
+    {
+        GuardClock() { Engine::setFrameSink(this); }
+        ~GuardClock() override { Engine::setFrameSink(nullptr); }
+        void present(SDL_Renderer*) override {}
+    } clock;
     UiTestDrawing drawing;
     FrameBudget budget(144);
     TestGame game({.seed = 54});
@@ -780,23 +823,38 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward screen ignores Space bar and supports B
         case 1:
             REQUIRE(game.offer());
             CHECK(game.offer()->cards[0] == initialFirst);
-            // Wait past the 380 ms guard window, then release buttons pressed before/during guard.
-            SDL_Delay(410);
+            // Release after the guard even on slow debug builds.
+            clock.milliseconds += 410;
             key(view, SDLK_RETURN, SDL_EVENT_KEY_UP);
             gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, false);
             view.dispatchPointerEvent({.phase = PointerPhase::ButtonUp, .source = PointerSource::Mouse,
                 .pointerId = 0, .button = SDL_BUTTON_LEFT, .uiPosition = {260, 300}, .insidePresent = true});
             break;
         case 2:
+        {
             REQUIRE(game.offer());
             CHECK(game.offer()->cards[0] == initialFirst);
+            const auto* focus = view.focusedChild();
+            REQUIRE(focus);
+            for (auto code : {SDLK_RIGHT, SDLK_DOWN, SDLK_LEFT, SDLK_UP, SDLK_D, SDLK_S, SDLK_A, SDLK_W,
+                              SDLK_TAB, SDLK_SPACE, SDLK_RETURN, SDLK_E, SDLK_Q})
+            {
+                CAPTURE(code);
+                key(view, code, SDL_EVENT_KEY_DOWN);
+                key(view, code, SDL_EVENT_KEY_UP);
+                CHECK(view.focusedChild() == focus);
+            }
+            break;
+        }
+        case 3:
+            REQUIRE(game.offer());
             key(view, SDLK_B);
             break;
-        case 3:
+        case 4:
             REQUIRE(game.offer());
             key(view, SDLK_1);
             break;
-        case 4:
+        case 5:
             REQUIRE(game.offer());
             CHECK(f.build.banishes() == initialBanishes - 1);
             CHECK(game.offer()->cards[0] != initialFirst);
@@ -806,12 +864,12 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward screen ignores Space bar and supports B
         }
     };
     run(chooseReward(ui, game, budget));
-    CHECK(step == 5);
+    CHECK(step == 6);
     CHECK_FALSE(game.offer());
     CHECK(f.build.skips() == initialSkips - 1);
     CHECK(f.player.xp > 0);
 
-    SECTION("Fresh post-guard Enter and Gamepad South press-release confirm the focused card")
+    SECTION("Fresh post-guard clicks and Gamepad South still confirm a card")
     {
         for (bool useGamepad : {false, true})
         {
@@ -824,17 +882,13 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward screen ignores Space bar and supports B
             onInput = [&](Widget& view) {
                 if (confirmStep++ == 0)
                 {
-                    SDL_Delay(410);
+                    clock.milliseconds += 410;
                     if (useGamepad)
                     {
                         gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, true);
                         gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, false);
                     }
-                    else
-                    {
-                        key(view, SDLK_RETURN, SDL_EVENT_KEY_DOWN);
-                        key(view, SDLK_RETURN, SDL_EVENT_KEY_UP);
-                    }
+                    else click(view, {260, 300});
                 }
                 else FAIL("Fresh post-guard confirm did not complete the offer");
             };

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <numbers>
 #include <ranges>
+#include <utility>
 
 namespace KysChess::Swarm
 {
@@ -2134,20 +2135,36 @@ void Renderer::atmosphere(const Combat& f)
     }
 }
 
+Pointf CameraShake::offset(double nowMs, bool enabled)
+{
+    constexpr double DurationMs = 180;
+    const float strength = std::exchange(pending_, 0.f);
+    if (!enabled || nowMs - startMs_ >= DurationMs) amplitude_ = 0;
+    // Ignore routine hits and let a heavy impact settle before starting another.
+    if (enabled && !amplitude_ && strength >= 5.f)
+    {
+        startMs_ = nowMs;
+        amplitude_ = 2.5f * std::min(1.f, (strength - 4.f) / 8.f);
+    }
+    if (!amplitude_) return {};
+
+    // One eased pulse in real time, independent of refresh rate and combat hitstop.
+    const float angle = Tau * float((nowMs - startMs_) / DurationMs);
+    const float x = std::cos(angle);
+    const float envelope = .5f * (1.f - x);
+    return Pointf{x, .5f * std::sin(angle)} * (amplitude_ * envelope);
+}
+
 void Renderer::draw(const Game& game, FrameSample sample, bool reduced)
 {
     const auto& f = game.fight();
     sample_ = sample;
     frame_ = sample.tick(f.frame);
-    camera_ = sample.position(f.player);
-    if (shake_ > .1f)
-    {
-        camera_ += Pointf{std::sin(frame_ * 2.7f), std::cos(frame_ * 3.3f)} * shake_;
-        shake_ = std::max(0.f, shake_ * .84f - .22f);
-    }
+    const auto& settings = SystemSettings::getInstance()->data();
+    camera_ = sample.position(f.player) + shake_.offset(Engine::getTicks(), settings.swarmScreenShake);
     time_ = double(frame_) / TickRate;
     weather_ = f.world.climate(f.frame, camera_);
-    sight_.update(f.world, camera_, weather_, SystemSettings::getInstance()->data().battleFogOfWar);
+    sight_.update(f.world, camera_, weather_, settings.battleFogOfWar);
     auto* engine = Engine::getInstance();
     auto* target = engine->getRenderTarget();
     if (reduced && !reduced_ && !terrainPass_) prepareTerrainPass();

@@ -15,6 +15,7 @@ struct SystemSettingsData
     bool showBattleLog = true;
     bool paperBattleView = false;
     bool battleFogOfWar = true;
+    bool swarmScreenShake = true;
     bool debugLatencyLog = false;
     bool borderlessFullscreen = false;
     bool preparationGuideSeen = false;

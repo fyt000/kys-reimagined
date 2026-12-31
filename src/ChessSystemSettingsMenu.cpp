@@ -138,7 +138,7 @@ struct SettingsMenu : UiScreen<bool>
     }
 
     SettingsMenu(SystemSettings::Preview& preview, SettingsMode mode) :
-        gridRows(mode == SettingsMode::Chess ? 4 : Engine::supportsDesktopFullscreen() ? 2 : 1)
+        gridRows(mode == SettingsMode::Chess ? 4 : 2)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
         auto& data = preview.data();
@@ -150,6 +150,8 @@ struct SettingsMenu : UiScreen<bool>
             addChild<Toggle>(columnRow(0, 2), "紙片3D戰場", data.paperBattleView, preview);
         }
         addChild<Toggle>(columnRow(0, chess ? 3 : 0), "戰場迷霧與光照", data.battleFogOfWar, preview);
+        if (!chess)
+            addChild<Toggle>(columnRow(0, 1), "畫面震動", data.swarmScreenShake, preview);
         if (chess)
         {
             std::vector<std::string> speeds;

@@ -376,8 +376,7 @@ public:
         onShortcut(SDL_GAMEPAD_BUTTON_START, backAction());
         addChild<Button>("暫停", UiRect{122,581-offset_,142,48}, 18, false, Icon::Pause)->onClick(backAction());
         updateCards();
-        openedAt_ = Engine::getTicks();
-        onOpen([this] { openedAt_ = Engine::getTicks(); enterArmed_ = southArmed_ = false; });
+        onOpen([this] { openedAt_ = Engine::getTicks(); southArmed_ = false; });
     }
 
 private:
@@ -390,7 +389,6 @@ private:
     int gridHeight_{}, offset_{};
     bool firstLesson_{};
     bool banishing_{};
-    bool enterArmed_{};
     bool southArmed_{};
     double openedAt_ = Engine::getTicks();
     std::vector<RewardPreview> previews_;
@@ -431,21 +429,24 @@ private:
 
     bool onButtonInput(ShortcutKey key, bool pressed, bool repeated) override
     {
-        if (pressed) showKeys_ = std::holds_alternative<SDL_Keycode>(key);
-        // Space is strictly Dash in combat and must never skip or confirm a reward card.
-        if (key == ShortcutKey(SDLK_SPACE)) return true;
-        // Require a fresh post-guard press before accepting its corresponding release so
-        // buttons held from combat or pressed during the guard cannot confirm on release.
-        bool* armed = key == ShortcutKey(SDLK_RETURN) ? &enterArmed_ :
-            key == ShortcutKey(SDL_GAMEPAD_BUTTON_SOUTH) ? &southArmed_ : nullptr;
-        if (armed)
+        // Consume both edges of gameplay keys so even releasing one can't move
+        // focus or switch a pointer user to keyboard highlighting.
+        if (const auto* code = std::get_if<SDL_Keycode>(&key))
+        {
+            if (*code != SDLK_ESCAPE && !hasShortcut(key)) return true;
+            if (pressed) showKeys_ = true;
+            return false;
+        }
+        if (pressed) showKeys_ = false;
+        // A dash held across the transition must not confirm on release.
+        if (key == ShortcutKey(SDL_GAMEPAD_BUTTON_SOUTH))
         {
             if (pressed)
             {
-                *armed = !repeated && guardElapsed();
-                return !*armed;
+                southArmed_ = !repeated && guardElapsed();
+                return !southArmed_;
             }
-            return !std::exchange(*armed, false);
+            return !std::exchange(southArmed_, false);
         }
         return false;
     }
@@ -901,7 +902,7 @@ private:
                     hint.x+85, hint.y+15, muted);
             }
             else centered(trait ? "本局生效，同一層特質只能擇一" :
-                showKeys_ && offer.count == 3 ? (hasExtra ? "1/2/3 或點選 · 空白不誤觸" : "點選一項，或按 1、2、3") : "選擇一項",
+                showKeys_ && offer.count == 3 ? "點選一項，或按 1、2、3" : "選擇一項",
                 hasExtra ? 15 : 17, hint, muted);
         }
     }

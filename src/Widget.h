@@ -94,6 +94,7 @@ protected:
     void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
     void setRightClickBack(bool enabled) { right_click_back_ = enabled; }
     bool usesKeyboardFocus() const { return keyboard_; }
+    bool hasShortcut(ShortcutKey key) const { return shortcuts_.contains(key); }
     const UiAction& clickAction() const { return click_action_; }
     bool pointerOver() const;
     bool drawHoverPreview();
