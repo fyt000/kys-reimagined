@@ -102,7 +102,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{ChessTermCategory::Mechanic, "專屬效果",
         "武器或防具為指定角色提供的戰鬥加成或羈絆資格。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "滑步",
-        "近戰與環形招式先切入再後撤。其他招式僅在敵人進入射程的65%內時後撤。自動絕招不滑步。"},
+        "近戰與環形先切入再後撤。遠程、扇形與連鎖出招後，最近敵人在射程的65%內時後撤，較遠但仍在射程內時側滑。自動絕招不滑步。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "閃擊",
         "瞬移至敵人身旁出招，交替鎖定隨機敵人與最大生命、防禦綜合最低的敵人。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "回風", returnWindDescription},

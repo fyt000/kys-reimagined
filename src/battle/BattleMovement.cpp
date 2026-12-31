@@ -939,6 +939,29 @@ Pointf rangedPeelDashDirection(const MovementFrame& world,
     return unitVector(away + side);
 }
 
+std::optional<Dash> chooseReleaseSlide(const MovementFrame& world, const BattleMovementUnit& unit,
+    const NearestEnemyResult& nearest)
+{
+    const auto& target = *nearest.unit;
+    if (!unit.retreatWithin || nearest.distance <= unit.retreatWithin)
+        return chooseDash(world, unit, rangedPeelDashDirection(world, unit, target), world.config.maxDashDistance);
+    if (nearest.distance > unit.reach) return std::nullopt;
+
+    // Slide along a chord around the target. A perpendicular dash would leave cast range at the edge.
+    auto radial = unit.motion.position - target.motion.position;
+    radial.z = 0;
+    const double radius = std::min(nearest.distance, unit.reach - world.config.engagementDeadband);
+    const int preferred = deterministicSide(unit.id, target.id);
+    for (int side : {preferred, -preferred})
+    {
+        const auto step = rotateBattlePoint(unitVector(radial), side * BattlePi / 6) * radius - radial;
+        if (auto dash = chooseDash(world, unit, step, step.norm());
+            dash && probeMove(world, unit, dash->landing) == MoveBlockReason::None)
+            return dash;
+    }
+    return std::nullopt;
+}
+
 bool isSkirmish(std::span<const BattleMovementUnit> units)
 {
     if (units.size() < 2) return false;
@@ -1007,10 +1030,9 @@ void planUnit(MovementFrame& world, BattleMovementUnit& unit, bool skirmish,
     }
     if (unit.taXue)
     {
-        if (unit.retreat && (!unit.retreatWithin || nearest.distance <= unit.retreatWithin))
+        if (unit.retreat)
         {
-            const auto away = rangedPeelDashDirection(world, unit, target);
-            if (auto dash = chooseDash(world, unit, away, config.maxDashDistance))
+            if (auto dash = chooseReleaseSlide(world, unit, nearest))
             {
                 launchDash(world, unit, *dash, config.dashCooldownFrames);
                 return;

@@ -1222,6 +1222,42 @@ TEST_CASE("Sliding enters before windup and leaves after one ordinary release", 
     CHECK(caster.motion.movementDashFrames > 0);
 }
 
+TEST_CASE("Ranged Ta Xue releases before sliding sideways and can fire again on cooldown",
+    "[battle][core][runtime][movement][taxue]")
+{
+    const Pointf start{2304, 1080};
+    auto state = rangedDuel({2574, 1080}, start);
+    state.movement.terrain.resize(BattleCoordCount);
+    auto& caster = state.units.require(0);
+    auto& target = state.units.require(1);
+    caster.stats.speed = 120;
+    caster.animation = {};
+    target.stats.speed = 0;
+    target.vitals.hp = target.vitals.maxHp = 1000;
+    addTestCastMobilityRule(state, 0, CastMobilityPolicy::DashAttack);
+    auto& skill = configureActionPlan(state).normalSkill;
+    skill.form = GENERATE(BattleAttackForm::Ranged, BattleAttackForm::Fan, BattleAttackForm::Chain);
+    skill.travelUnits = 288;
+    state.attacks.waveTargetRadius = state.movement.config.bodyRadius;
+
+    runBattleFrame(state);
+    runToRelease(state);
+    REQUIRE(caster.slideRetreat);
+    CHECK(pointDistance(caster.motion.position, start) == 0);
+    runBattleFrame(state);
+    REQUIRE_FALSE(caster.slideRetreat);
+    REQUIRE(caster.motion.movementDashFrames == state.movement.config.dashFrames);
+    for (int i = 0; i < state.movement.config.dashFrames; ++i) runBattleFrame(state);
+    const auto step = caster.motion.position - start;
+    CHECK(std::abs(step.y) > std::abs(step.x));
+    CHECK(pointDistance(caster.motion.position, target.motion.position) <= caster.reach);
+    const int remaining = caster.animation.cooldown;
+    for (int i = 0; i < remaining; ++i) runBattleFrame(state);
+    CHECK(target.vitals.hp < target.vitals.maxHp);
+    REQUIRE(caster.pendingCast);
+    CHECK(caster.pendingCast->targetUnitId == target.id);
+}
+
 TEST_CASE("Ranged attacks clear dash spread and release a projectile without dash hits", "[battle][core][runtime]")
 {
     auto state = rangedDuel({180, 100});

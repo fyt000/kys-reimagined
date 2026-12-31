@@ -263,6 +263,62 @@ TEST_CASE("Ta Xue separates overlapping allies during recovery without closing t
     }
 }
 
+TEST_CASE("Ranged Ta Xue slides around an in-range target only after release", "[battle][movement][taxue]")
+{
+    auto world = worldWith({unit(1, 0, {100, 100}, CombatStyle::Ranged), unit(2, 1, {500, 100})});
+    auto& shooter = world.units.front();
+    auto& target = world.units.back();
+    target.immobilized = true;
+    shooter.taXue = true;
+    shooter.canAttack = false;
+    shooter.retreat = true;
+    shooter.retreatWithin = shooter.reach * 0.65;
+    SECTION("at maximum range") {}
+    SECTION("outside the retreat threshold") { target.motion.position.x = 370; }
+    SECTION("at the threshold the shooter still retreats")
+    {
+        target.motion.position.x = 360;
+        world.tick();
+        REQUIRE(shooter.action == MovementAction::Dash);
+        CHECK(shooter.motion.velocity.x < 0);
+        return;
+    }
+    SECTION("no release")
+    {
+        shooter.retreat = false;
+        world.tick();
+        CHECK(shooter.action == MovementAction::Hold);
+        return;
+    }
+    SECTION("dash cooldown")
+    {
+        shooter.motion.movementDashCooldown = 3;
+        world.tick();
+        CHECK(shooter.action == MovementAction::Hold);
+        return;
+    }
+    SECTION("terrain blocks the preferred side")
+    {
+        const float side = previewMovement(world).at(1).motion.velocity.y;
+        REQUIRE(side != 0);
+        const float sign = side > 0 ? 1.f : -1.f;
+        world.terrain.cells = {
+            {{100, 100}, true}, {{100, 100 + sign * 36}, false},
+            {{120, 100 - sign * 72}, true}, {{150, 100 - sign * 144}, true},
+        };
+        world.tick();
+        REQUIRE(shooter.action == MovementAction::Dash);
+        CHECK(shooter.motion.velocity.y * side < 0);
+        return;
+    }
+    world.tick();
+    REQUIRE(shooter.action == MovementAction::Dash);
+    CHECK(std::abs(shooter.motion.velocity.y) > std::abs(shooter.motion.velocity.x));
+    const auto landing = shooter.motion.position + shooter.motion.velocity * world.config.dashFrames;
+    CHECK(pointDistance(landing, target.motion.position) <= shooter.reach);
+    CHECK(pointDistance(landing, target.motion.position) > shooter.retreatWithin);
+}
+
 TEST_CASE("BattleMovement_TaXue_AllowsLongDash", "[battle][core]")
 {
     auto chaser = unit(1, 0, { 100, 100, 0 });
