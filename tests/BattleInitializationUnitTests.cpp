@@ -166,6 +166,66 @@ TEST_CASE("A shared weapon grants both named exclusives on both wielders at batt
     }
 }
 
+TEST_CASE("A disguised sliding wielder sweeps nearby enemies before retreating and still hits at range",
+    "[battle][initialization][movement][fan-wave]")
+{
+    BattleSetup setup;
+    setup.rules = makeHadesBattleRuntimeRules(36, 64);
+    setup.terrain.resize(64);
+    std::uint64_t next = 1;
+    setup.comboDefinitions.push_back({7, "千面", {10, 20},
+        {gameplayThreshold(2, "[{類型: 冒名頂替}]", next)}});
+    setup.comboDefinitions.push_back({8, "踏雪無痕", {20},
+        {gameplayThreshold(2, "[{類型: 滑步攻擊}]", next)}});
+    setup.equipmentDefinitions.push_back({701, 1, {"踏雪無痕"}});
+    setup.equipmentSynergies.push_back({{99}, 700, {},
+        gameplayThreshold(1, "[{類型: 扇形氣浪, 彈速百分比: 500}]", next).rules});
+
+    const auto add = [&](int id, int role, int team, Pointf position)
+    {
+        auto& unit = setup.units.emplace_back(fighter(id, role, team));
+        unit.motion.position = position;
+        unit.motion.facing = {1, 0};
+        unit.grid = setup.rules.gridTransform.toGrid(position);
+        unit.stats.speed = 0;
+        unit.vitals = {1000, 1000, 0, 100};
+    };
+    add(0, 10, 0, {2304, 1080});
+    add(1, 20, 0, {2304, 1440});
+    add(2, 30, 1, {2364, 1080}); // Between the wielder and the fan apex, 72 units ahead.
+    add(3, 31, 1, {2604, 1080});
+    add(4, 32, 1, {2214, 1080});
+    auto& wielder = setup.units.front();
+    wielder.weaponId = 700;
+    wielder.armorId = 701;
+    wielder.stats.speed = 120;
+    auto skill = makeHadesTestSkillSeed(1, 288);
+    skill.magicPower = 450;
+    wielder.actionPlan = BattleActionPlanSeed{.normalSkill = skill, .ultimateSkill = skill};
+    bool ultimate{};
+    SECTION("Normal attack") {}
+    SECTION("Ultimate") { ultimate = true; }
+    wielder.openingMp = ultimate ? 100 : 0;
+
+    auto battle = BattleRuntimeSession::createInitialized(std::move(setup));
+    const auto& runtime = battle.session.runtime();
+    const auto& caster = runtime.units.require(0);
+    for (int i = 0; i < 40 && runtime.attacks.active.empty(); ++i) battle.session.runFrame();
+    REQUIRE(runtime.attacks.active.size() == 1);
+    REQUIRE(runtime.attacks.active.front().state.attackForm == BattleAttackForm::Fan);
+    CHECK(runtime.attacks.active.front().provenance.cast.ultimate == ultimate);
+    const int closeHp = runtime.units.require(2).vitals.hp;
+    CHECK(closeHp < 1000);
+    CHECK(runtime.units.require(3).vitals.hp == 1000);
+    battle.session.runFrame();
+    CHECK(caster.motion.movementDashFrames > 0);
+    for (int i = 0; i < runtime.movement.config.dashFrames; ++i) battle.session.runFrame();
+    CHECK(caster.motion.position.x < 2304);
+    CHECK(runtime.units.require(2).vitals.hp == closeHp);
+    CHECK(runtime.units.require(3).vitals.hp < 1000);
+    CHECK(runtime.units.require(4).vitals.hp == 1000);
+}
+
 TEST_CASE("Shared and disguised weapon blinks leave the ultimate's flanks directional",
     "[battle][initialization][blink][yue-sword][attack_cast]")
 {

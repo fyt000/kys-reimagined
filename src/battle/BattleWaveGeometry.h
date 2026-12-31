@@ -50,16 +50,22 @@ inline Pointf battleWaveFrontPoint(BattleAttackForm style, Pointf origin,
 }
 
 inline bool battleWaveContacts(BattleAttackForm style, Pointf origin, Pointf forward,
-    float previousRadius, float radius, float bodyRadius, Pointf target, float fanSlope)
+    float previousRadius, float radius, float bodyRadius, Pointf target, float fanSlope, float launchOffset = 0)
 {
     const auto relative = target - origin;
+    if (style == BattleAttackForm::Fan)
+    {
+        forward.normXYTo(1);
+        const float along = relative.x * forward.x + relative.y * forward.y;
+        const float across = std::abs(relative.x * forward.y - relative.y * forward.x);
+        // Sweep the gap from the release pose to the fan apex once, before the caster can retreat.
+        if (along < 0)
+            return previousRadius == 0 && along >= -launchOffset
+                && across * across + relative.z * relative.z <= bodyRadius * bodyRadius;
+        if (across > along * fanSlope + bodyRadius) return false;
+    }
     const float distance = relative.norm();
-    if (distance < previousRadius - bodyRadius || distance > radius + bodyRadius) return false;
-    if (style == BattleAttackForm::Ring) return true;
-    forward.normXYTo(1);
-    const float along = relative.x * forward.x + relative.y * forward.y;
-    const float across = std::abs(relative.x * forward.y - relative.y * forward.x);
-    return along >= 0 && across <= along * fanSlope + bodyRadius;
+    return distance >= previousRadius - bodyRadius && distance <= radius + bodyRadius;
 }
 }
 

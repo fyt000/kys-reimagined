@@ -243,6 +243,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
             hit.delivery = BattleAttackDelivery::Effect;
             hit.through = true;
             if (form == BattleAttackForm::Ring) hit.position = input.position;
+            else hit.fanLaunchOffset = static_cast<float>(input.state.castGeometry.projectileSpawnOffset);
         }
         hit.preferredTargetUnitId = OptionalPreferredTargetUnitId;
     }

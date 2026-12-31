@@ -78,6 +78,23 @@ TEST_CASE("Hit geometry combines travel, facing and skill proficiency at the con
     CHECK(input.shapeDamage(event).raw() == 293'250'000);
 }
 
+TEST_CASE("Fan contact uses the incoming wave direction for side and back damage", "[battle][damage][fan-wave]")
+{
+    BattleHitResolutionInput input{.defenderPosition = {160, 80}, .resolvedBaseDamage = 100};
+    BattleAttackHit event;
+    event.payload.attackForm = BattleAttackForm::Fan;
+    event.payload.position = input.defenderPosition;
+    event.payload.velocity = {0, 50};
+    input.defenderFacing = {0, -1};
+    CHECK(input.shapeDamage(event).toInt() == 100);
+    input.defenderFacing = {1, 0};
+    CHECK(input.shapeDamage(event).toInt() == 120);
+    input.defenderFacing = {0, 1};
+    CHECK(input.shapeDamage(event).toInt() == 150);
+    input.ignoreFacing = true;
+    CHECK(input.shapeDamage(event).toInt() == 100);
+}
+
 TEST_CASE("Travel decay preserves large fixed-point damage values", "[battle][damage][regression]")
 {
     BattleHitResolutionInput input{.defenderFacing = {1, 0}, .resolvedBaseDamage = std::numeric_limits<int>::max()};

@@ -234,6 +234,31 @@ TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attac
     CHECK(world.active.front().contactQueue.empty());
 }
 
+TEST_CASE("Only the first fan sweep covers the launch gap, bounded by the release pose and body radius",
+    "[battle][attack][fan-wave]")
+{
+    auto world = attackWorld();
+    world.waveTargetRadius = 4;
+    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 0, 1), unit(3, 1, 0, -1),
+        unit(4, 1, 5, 10), unit(5, 1, 0, 40)});
+    auto wave = attack(10, 1, 0, 20);
+    wave.state.delivery = BattleAttackDelivery::Effect;
+    wave.state.attackForm = BattleAttackForm::Fan;
+    wave.state.travelOrigin = wave.state.position;
+    wave.state.fanLaunchOffset = 20;
+    wave.state.velocity = {0, 5};
+    wave.state.through = true;
+    wave.state.totalFrame = 6;
+    world.addAttack(std::move(wave));
+    const auto first = world.tick(units);
+    CHECK(world.hasEvent(first, BattleAttackEventType::Hit, 10, 2));
+    CHECK_FALSE(world.hasEvent(first, BattleAttackEventType::Hit, 10, 3));
+    CHECK_FALSE(world.hasEvent(first, BattleAttackEventType::Hit, 10, 4));
+    units.require(5).motion.position = {0, 15};
+    const auto second = world.tick(units);
+    CHECK_FALSE(world.hasEvent(second, BattleAttackEventType::Hit, 10, 5));
+}
+
 TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff before capping proc odds", "[battle][attack][potency]")
 {
     BattleAttackHit hit;

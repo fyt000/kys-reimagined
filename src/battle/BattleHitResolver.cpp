@@ -363,7 +363,10 @@ BattleFixed BattleHitResolutionInput::shapeDamage(const BattleAttackHit& event) 
     damage = BattleFixed::fromRaw(battleTravelStrength(damage.raw(), event.travelDecayPct, event.frame, hit.totalFrame));
     if (!ignoreFacing)
     {
-        const auto arc = classifyBattleFacing(hit.position - defenderPosition, defenderFacing);
+        // Fan contacts are presented at the defender's center, so use the incoming sweep for facing.
+        const auto incoming = hit.attackForm == BattleAttackForm::Fan
+            ? hit.velocity * -1.0f : hit.position - defenderPosition;
+        const auto arc = classifyBattleFacing(incoming, defenderFacing);
         if (arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);
         if (arc == BattleFacingArc::Back) damage = damage.scaled(150, 100);
     }

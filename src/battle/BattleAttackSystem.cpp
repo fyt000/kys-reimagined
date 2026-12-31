@@ -498,7 +498,8 @@ bool BattleAttackState::canContactTarget(
         const float previousRadius = (attack.previousPosition - attack.state.travelOrigin).norm();
         const float radius = (attack.state.position - attack.state.travelOrigin).norm();
         return battleWaveContacts(attack.state.attackForm, attack.state.travelOrigin, attack.state.velocity,
-            previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position, tagConfig.fan.slope);
+            previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position,
+            tagConfig.fan.slope, attack.state.fanLaunchOffset);
     }
     // A short hop can start inside the hit radius. Resolve targeted chains only
     // on arrival, keeping swept contacts for attacks that pierce along the way.

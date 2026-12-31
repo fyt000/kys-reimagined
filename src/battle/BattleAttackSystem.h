@@ -71,6 +71,7 @@ struct BattleAttackPayload
     int sharedMeleeSplashCount{};
     BattleAttackForm attackForm{};
     Pointf travelOrigin;
+    float fanLaunchOffset{};
     bool suppressNearbyTrackingProjectileProc = false;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     std::optional<BattleAttackPotencySnapshot> potencySnapshot;
