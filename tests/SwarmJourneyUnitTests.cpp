@@ -2453,6 +2453,8 @@ TEST_CASE("Secret phase floors, equipment and achievements require the last capt
                     }
                 nextStep(game);
                 CHECK(f.starsDefeated == starTarget(phase));
+                // The test explodes the boss between ticks, after the stars were removed.
+                f.crowd.index(f.player.position);
             }
             if (f.tower)
             {
